@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Revision #" ~ rev.id %}
+{% block crumbs %}<a href="/config">Apply &amp; history</a> / {{ title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Revision #{{ rev.id }} {{ F.status_badge(rev.status) }}</h1>
+    <p>{{ rev.created_at|dt }} by {{ rev.created_by }} · generation {{ rev.generation }} · {{ rev.summary }}</p></div>
+  {% if ctx.can('admin') and rev.status == 'applied' %}<div class="actions">
+    {{ F.post_button('/config/revisions/' ~ rev.id ~ '/rollback', 'Restore this revision', 'btn danger', 'Re-install these exact files and restart nginx?') }}</div>{% endif %}
+</div>
+<div class="card"><div class="card-h"><h2>Output</h2></div><div class="card-b"><pre class="out">{{ rev.test_output or '' }}</pre></div></div>
+<div class="card"><div class="card-h"><h2>Files</h2></div><div class="card-b">
+  {% for name, content in files|dictsort %}
+    <details {{ 'open' if loop.first and files|length < 4 }}><summary><code>{{ name }}</code></summary><pre class="out">{{ content }}</pre></details>
+  {% else %}<p class="muted">No files recorded.</p>{% endfor %}
+</div></div>
+{% endblock %}

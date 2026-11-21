@@ -1,0 +1,43 @@
+# Sallyport: :443 SNI multiplexer
+# TLS-terminated hosts -> internal https listener (127.0.0.1:{{ mux_https_port }}, PROXY protocol)
+# Passthrough hosts    -> their own backend, TLS untouched
+
+map $ssl_preread_server_name $sp_sni_target {
+    hostnames;
+    default 127.0.0.1:{{ mux_https_port }};
+{% for pt in passthrough %}
+{% for d in pt.domains %}
+    {{ d }} 127.0.0.1:{{ pt.port }};
+{% endfor %}
+{% endfor %}
+}
+
+server {
+    listen 443;
+{% if ipv6 %}
+    listen [::]:443;
+{% endif %}
+    set $sp_sroute "mux";
+    access_log off;
+    include {{ managed }}/snippets/stream-bans.inc;
+    ssl_preread on;
+    proxy_pass $sp_sni_target;
+    proxy_protocol on;
+    proxy_connect_timeout 5s;
+    proxy_timeout 10m;
+}
+{% for pt in passthrough %}
+
+# Passthrough host #{{ pt.id }}: {{ pt.name }} ({{ pt.domains|join(', ') }})
+server {
+    listen 127.0.0.1:{{ pt.port }} proxy_protocol;
+    set $sp_sroute "h{{ pt.id }}";
+    ssl_preread on;
+    proxy_pass {{ pt.upstream }};
+{% if pt.proxy_protocol %}
+    proxy_protocol on;
+{% endif %}
+    proxy_connect_timeout 10s;
+    proxy_timeout 10m;
+}
+{% endfor %}

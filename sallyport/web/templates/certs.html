@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Certificates" %}
+{% block content %}
+<div class="page-head">
+  <h1>Certificates</h1>
+  {% if ctx.can('operator') %}<div class="actions">
+    <a class="btn" href="/certs/import">Import existing</a>
+    <a class="btn primary" href="/certs/new">New certificate</a></div>{% endif %}
+</div>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Domains</th><th>Type</th><th>Status</th><th>Expires</th><th>Used by</th><th></th></tr></thead>
+  <tbody>
+  {% for c in certs %}
+    {% set job = jobs.get(c.id) %}
+    <tr>
+      <td><a href="/certs/{{ c.id }}"><strong>{{ c.name }}</strong></a>{% if c.staging %} <span class="badge warn">staging</span>{% endif %}</td>
+      <td><div class="tags">{% for d in c.domains or [] %}<span class="badge accent">{{ d }}</span>{% endfor %}</div></td>
+      <td><small>{{ kinds[c.kind].split(' (')[0] }}{% if c.dns_provider %}<br>{{ c.dns_provider.name }}{% endif %}</small></td>
+      <td>{{ F.status_badge(c.status) }}
+        {% if job and job.status in ('queued', 'running') %}<br><a href="/jobs/{{ job.id }}?back=/certs"><small>issuing…</small></a>{% endif %}
+        {% if c.last_error %}<br><small class="muted" title="{{ c.last_error }}">{{ c.last_error|truncate(60) }}</small>{% endif %}</td>
+      <td class="nowrap">{% if c.not_after %}{{ c.not_after|dt('%Y-%m-%d') }}<br><small class="muted">{{ c.not_after|ago }}</small>{% else %}—{% endif %}</td>
+      <td>{% for h in used.get(c.id, []) %}<div><small><a href="/hosts/{{ h.id }}">{{ h.name }}</a></small></div>{% endfor %}
+        {% if admin_cert == c.id %}<small>admin panel</small>{% endif %}</td>
+      <td class="right nowrap">
+        {% if job %}<a class="btn sm ghost" href="/jobs/{{ job.id }}?back=/certs">Last run</a>{% endif %}
+        {% if ctx.can('operator') %}{{ F.post_button('/certs/' ~ c.id ~ '/issue', {'existing': 'Re-check', 'selfsigned': 'Regenerate'}.get(c.kind, 'Renew' if c.status == 'valid' else 'Issue')) }}{% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">No certificates yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+<p class="footer-note">Let's Encrypt certificates renew 30 days before expiry. "Existing" certificates are renewed by whatever manages their files; Sallyport picks up new versions on its own.</p>
+{% endblock %}

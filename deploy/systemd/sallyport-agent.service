@@ -1,0 +1,29 @@
+[Unit]
+Description=Sallyport agent (privileged: renders nginx config, certificates, SELinux, firewall)
+Documentation=file:///usr/local/lib/sallyport/README.md
+After=network-online.target postgresql-17.service nginx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/sallyport/agent.env
+ExecStart=/usr/local/lib/sallyport/venv/bin/python -m sallyport.agent
+Restart=on-failure
+RestartSec=3
+UMask=0027
+# Runs as root for nginx, certbot, semanage and firewall-cmd, so the sandbox is lighter than the other units.
+# NoNewPrivileges is left off on purpose: it blocks the SELinux domain transitions of semanage/setsebool.
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

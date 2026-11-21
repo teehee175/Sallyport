@@ -1,0 +1,4 @@
+# Sallyport: banned addresses for stream servers ({{ bans|length }} entries)
+{% for b in bans %}
+deny {{ b }};
+{% endfor %}

@@ -1,0 +1,58 @@
+# Sallyport: catch-all for unknown hosts and direct-IP requests
+
+server {
+{% for l in http_listens_default %}
+    listen {{ l }};
+{% endfor %}
+    server_name _;
+    set $sp_route "catchall";
+    set $sp_block "catchall";
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ acme_webroot }};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+{% if catchall_http == 'redirect' and catchall_redirect %}
+        return 302 {{ catchall_redirect|q }};
+{% elif catchall_http in ('403', '404') %}
+        return {{ catchall_http }};
+{% else %}
+        return 444;
+{% endif %}
+    }
+}
+
+{% if tunnel %}
+# Hostnames Cloudflare sends through the tunnel that no host claims.
+server {
+    listen {{ tunnel.listen }} default_server;
+    server_name _;
+{% for c in tunnel.trusted %}
+    set_real_ip_from {{ c }};
+{% endfor %}
+    real_ip_header CF-Connecting-IP;
+    set $sp_route "catchall";
+    set $sp_block "catchall";
+    return 444;
+}
+
+{% endif %}
+server {
+{% for l in https_listens_default %}
+    listen {{ l }};
+{% endfor %}
+    server_name _;
+    set $sp_route "catchall";
+    set $sp_block "catchall";
+{% if catchall_https == 'selfsigned' %}
+    ssl_certificate     {{ fallback_cert[0] }};
+    ssl_certificate_key {{ fallback_cert[1] }};
+    return 444;
+{% else %}
+    # Refuse the TLS handshake: no certificate (and so no hostname) is revealed.
+    ssl_reject_handshake on;
+{% endif %}
+}

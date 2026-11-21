@@ -1,0 +1,51 @@
+# Sallyport: admin panel (allowlisted subnets only)
+
+upstream sp_admin_app {
+    server 127.0.0.1:{{ web_port }};
+    keepalive 4;
+}
+
+limit_req_zone $binary_remote_addr zone=sp_admin_login:1m rate=10r/m;
+
+server {
+    listen {{ admin_listen }} ssl{{ ' http2' if s['nginx.http2'] else '' }};
+    server_name _;
+    ssl_certificate     {{ admin_cert[0] }};
+    ssl_certificate_key {{ admin_cert[1] }};
+    set $sp_route "admin";
+    set $sp_block "";
+    # 497: plain HTTP sent to the TLS port, so redirect to https.
+    error_page 497 =301 https://$host:$server_port$request_uri;
+    include {{ managed }}/snippets/admin-proxy.inc;
+}
+{% if admin_fqdn %}
+
+server {
+{% for l in https_listens %}
+    listen {{ l }};
+{% endfor %}
+    server_name {{ admin_fqdn }};
+    ssl_certificate     {{ admin_fqdn_cert.cert }};
+    ssl_certificate_key {{ admin_fqdn_cert.key }};
+    set $sp_route "admin";
+    set $sp_block "";
+    include {{ managed }}/snippets/admin-proxy.inc;
+}
+
+server {
+{% for l in http_listens %}
+    listen {{ l }};
+{% endfor %}
+    server_name {{ admin_fqdn }};
+    set $sp_route "admin";
+    set $sp_block "";
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ acme_webroot }};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+{% endif %}

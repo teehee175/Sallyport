@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New certificate" if new else c.name %}
+{% block crumbs %}<a href="/certs">Certificates</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head"><div><h1>{{ title }}</h1>{% if not new %}<p>{{ F.status_badge(c.status) }} {% if c.not_after %}expires {{ c.not_after|dt }} ({{ c.not_after|ago }}){% endif %}</p>{% endif %}</div>
+  {% if not new and ctx.can('operator') %}<div class="actions">
+    {{ F.post_button('/certs/' ~ c.id ~ '/issue', {'existing': 'Re-check files', 'selfsigned': 'Regenerate'}.get(c.kind, 'Renew now' if c.status == 'valid' else 'Issue now'), 'btn') }}
+    {{ F.post_button('/certs/' ~ c.id ~ '/delete', 'Remove', 'btn danger', 'Remove this certificate from Sallyport? Files stay on disk.') }}</div>{% endif %}
+</div>
+{{ F.error_box(error) }}
+{% if not new and c.last_error %}<div class="alert error"><strong>Last error:</strong> <pre class="mb-0">{{ c.last_error }}</pre></div>{% endif %}
+<form method="post" action="{{ '/certs/new' if new else '/certs/' ~ c.id }}">
+{{ F.csrf_field() }}
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Certificate</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Name', c.name, required=True) }}
+    {% set kopts = [] %}{% for k, label in kinds.items() %}{% set _ = kopts.append((k, label)) %}{% endfor %}
+    {{ F.select('kind', 'Type', kopts, c.kind) }}
+    {{ F.area('domains', 'Domains (one per line)', c.domains, rows=3, cls='full', help='Wildcards (<code>*.example.com</code>) need DNS-01. Put the apex and wildcard together to cover both.') }}
+    <div data-show-when="kind=acme_dns">
+      {% set popts = [] %}{% for p in providers %}{% set _ = popts.append((p.id, p.name ~ ' (' ~ p.kind ~ ')')) %}{% endfor %}
+      {{ F.select('dns_provider_id', 'DNS provider', popts, c.dns_provider_id, blank='— choose —', help=('<a href="/dns">Manage DNS providers</a>' if ctx.can('admin') else 'An admin manages DNS providers.')) }}
+    </div>
+    <div data-show-when="kind=acme_dns|acme_http">
+      {{ F.select('key_type', 'Key type', [('ecdsa', 'ECDSA P-256 (recommended)'), ('rsa', 'RSA 2048')], c.key_type) }}
+    </div>
+    <div class="field full" data-show-when="kind=acme_dns|acme_http">
+      {{ F.check('auto_renew', 'Renew automatically', c.auto_renew if not new else True) }}
+      {{ F.check('staging', "Use Let's Encrypt staging (testing only — browsers won't trust it)", c.staging) }}
+      {% if not new %}{{ F.check('reissue', 'Re-issue after saving', False) }}{% endif %}
+    </div>
+    <div class="full" data-show-when="kind=existing">
+      <div class="form-grid">
+        {{ F.text('cert_path', 'Certificate (full chain) path', c.cert_path or '', placeholder='/etc/letsencrypt/live/example/fullchain.pem') }}
+        {{ F.text('key_path', 'Private key path', c.key_path or '', placeholder='/etc/letsencrypt/live/example/privkey.pem') }}
+      </div>
+      <p class="help muted">The agent checks the pair matches. Files must be under /etc/letsencrypt, /etc/pki, /etc/ssl, /etc/nginx or /etc/sallyport. Renewal stays with whatever manages these files (e.g. your existing certbot timer); sallyport picks up new versions automatically.</p>
+    </div>
+  </div>
+</fieldset>
+{% if not ro %}<div class="form-actions"><a class="btn" href="/certs">Cancel</a><button class="btn primary" type="submit">{{ 'Create & issue' if new else 'Save' }}</button></div>{% endif %}
+</form>
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New upstream" if new else up.name %}
+{% block crumbs %}<a href="/upstreams">Upstreams</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head">
+  <div><h1>{{ title }}</h1></div>
+  {% if not new and ctx.can('operator') %}<div class="actions">
+    {{ F.post_button('/upstreams/' ~ up.id ~ '/delete', 'Delete', 'btn danger', 'Delete this upstream?') }}</div>{% endif %}
+</div>
+{{ F.error_box(error) }}
+<form method="post" action="{{ '/upstreams/new' if new else '/upstreams/' ~ up.id }}">
+{{ F.csrf_field() }}
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Upstream</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Name', up.name, required=True, placeholder='k8s-ingress', help='Lowercase letters, digits, - and _.') }}
+    {{ F.select('protocol', 'Protocol to the backend', [('http', 'HTTP'), ('https', 'HTTPS (re-encrypt)')], up.protocol) }}
+    {{ F.select('lb_method', 'Load balancing', [('round_robin', 'Round robin'), ('least_conn', 'Least connections'), ('ip_hash', 'Sticky by client IP'), ('random', 'Random (two choices)')], up.lb_method) }}
+    {{ F.text('keepalive', 'Idle keep-alive connections (HTTP only)', up.keepalive, type='number') }}
+    <div data-show-when="protocol=https" class="full">
+      <div class="form-grid">
+        <div class="field"><span class="lbl">Backend certificate</span>{{ F.check('tls_verify', 'Verify the backend certificate', up.tls_verify, 'Against the system CA bundle. Leave off for self-signed backends.') }}</div>
+        {{ F.text('tls_sni', 'SNI / verify name', up.tls_sni or '', placeholder='client Host header (default)', help='Leave empty for an ingress serving several names: a hostname set on the path is used for both.') }}
+      </div>
+    </div>
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Servers</legend>
+  <div class="rows" id="srv-rows">
+    <div class="row head"><div>Address (IP or hostname)</div><div>Port</div><div>Weight</div><div>Max fails</div><div>Fail timeout</div><div>Role</div><div></div></div>
+    {% for srv in up.servers %}
+    <div class="row">
+      <input name="srv_address" value="{{ srv.address }}" placeholder="192.168.20.11">
+      <input name="srv_port" value="{{ srv.port }}" type="number">
+      <input name="srv_weight" value="{{ srv.weight }}" type="number">
+      <input name="srv_max_fails" value="{{ srv.max_fails }}" type="number">
+      <input name="srv_fail_timeout" value="{{ srv.fail_timeout }}" type="number">
+      <select name="srv_flags"><option value="">active</option><option value="backup" {{ 'selected' if srv.backup }}>backup</option><option value="down" {{ 'selected' if srv.down }}>down</option></select>
+      <button class="btn sm ghost" data-del-row title="Remove">✕</button>
+    </div>
+    {% endfor %}
+    <template>
+      <div class="row">
+        <input name="srv_address" placeholder="192.168.20.12">
+        <input name="srv_port" value="80" type="number">
+        <input name="srv_weight" value="1" type="number">
+        <input name="srv_max_fails" value="3" type="number">
+        <input name="srv_fail_timeout" value="10" type="number">
+        <select name="srv_flags"><option value="">active</option><option value="backup">backup</option><option value="down">down</option></select>
+        <button class="btn sm ghost" data-del-row title="Remove">✕</button>
+      </div>
+    </template>
+  </div>
+  {% if not ro %}<button class="btn sm" data-add-row="#srv-rows">+ Add server</button>{% endif %}
+  <p class="help muted mt-1">Hostnames are resolved when nginx loads the config. A server that fails <em>max fails</em> times within <em>fail timeout</em> seconds is skipped for that long.</p>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}><legend>Notes</legend>{{ F.area('notes', '', up.notes or '', rows=2) }}</fieldset>
+{% if not ro %}<div class="form-actions"><a class="btn" href="/upstreams">Cancel</a><button class="btn primary" type="submit">Save upstream</button></div>{% endif %}
+</form>
+{% if used and used.total %}
+<div class="card mt-3"><div class="card-h"><h2>Used by</h2></div><div class="card-b">
+  {% for l in used.locations %}<div><a href="/hosts/{{ l.host_id }}">{{ l.host.name }}</a> <code>{{ l.path }}</code></div>{% endfor %}
+  {% for h in used.passthrough %}<div><a href="/hosts/{{ h.id }}">{{ h.name }}</a> (TLS passthrough)</div>{% endfor %}
+  {% for s in used.streams %}<div><a href="/streams/{{ s.id }}">{{ s.name }}</a> ({{ s.protocol }}/{{ s.listen_port }})</div>{% endfor %}
+</div></div>
+{% endif %}
+{% endblock %}

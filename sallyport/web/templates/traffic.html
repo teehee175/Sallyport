@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% set title = "Traffic logs" %}
+{% block content %}
+<div class="page-head"><h1>Traffic logs</h1>
+  <div class="actions"><a class="btn" href="/traffic/streams">Stream sessions</a></div></div>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+<form class="filters card card-b" method="get" action="/traffic">
+  <div class="field"><label for="f-host">Host</label><select id="f-host" name="host"><option value="">All</option>{% for h in hosts %}<option {{ 'selected' if filters.get('host') == h }}>{{ h }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-ip">IP / CIDR</label><input id="f-ip" name="ip" value="{{ filters.get('ip', '') }}"></div>
+  <div class="field"><label for="f-path">Path contains</label><input id="f-path" name="path" value="{{ filters.get('path', '') }}"></div>
+  <div class="field"><label for="f-st">Status</label><select id="f-st" name="status_class"><option value="">Any</option>{% for c in ['2', '3', '4', '5'] %}<option value="{{ c }}" {{ 'selected' if filters.get('status_class') == c }}>{{ c }}xx</option>{% endfor %}</select></div>
+  <div class="field"><label for="f-cc">Country</label><input id="f-cc" name="country" value="{{ filters.get('country', '') }}" maxlength="2" size="3"></div>
+  <div class="field"><label for="f-bot">Clients</label><select id="f-bot" name="bot"><option value="">All</option><option value="no" {{ 'selected' if filters.get('bot') == 'no' }}>Humans</option><option value="yes" {{ 'selected' if filters.get('bot') == 'yes' }}>Bots</option></select></div>
+  <div class="field"><label for="f-blk">Outcome</label><select id="f-blk" name="blocked_any"><option value="">All</option><option value="yes" {{ 'selected' if filters.get('blocked_any') == 'yes' }}>Blocked</option><option value="no" {{ 'selected' if filters.get('blocked_any') == 'no' }}>Allowed</option></select></div>
+  <div class="field"><label for="f-range">Range</label><select id="f-range" name="range"><option value="">All</option>{% for r in ranges %}<option value="{{ r }}" {{ 'selected' if range == r }}>Last {{ r }}</option>{% endfor %}</select></div>
+  <label class="check"><input type="checkbox" name="admin" value="1" {{ 'checked' if filters.get('admin') == '1' }}><span>Include admin panel</span></label>
+  <button class="btn primary" type="submit">Filter</button>
+  <a class="btn ghost" href="/traffic">Reset</a>
+</form>
+<div class="card"><div class="table-wrap"><table class="log">
+  <thead><tr><th>Time</th><th>Client</th><th>Request</th><th class="num">Status</th><th class="num">ms</th><th class="agent">Agent</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="row-main" data-detail="d{{ r.id }}">
+      <td class="when nowrap" title="{{ r.ts|dt('%Y-%m-%d %H:%M:%S') }}">{{ r.ts|dt('%H:%M:%S') }}</td>
+      <td class="client" title="{{ r.ip }} {{ r.as_org or '' }}">{{ r.country|country }} <a href="/traffic/ip/{{ r.ip }}">{{ r.ip }}</a> <span class="org">{{ r.as_org or '' }}</span></td>
+      <td class="truncate" title="{{ r.method }} {{ r.host }}{{ r.path }}"><span class="method">{{ r.method or '?' }}</span>{{ r.host or '—' }}{{ r.path }}</td>
+      <td class="num">{% if r.blocked %}<span class="badge err" title="blocked: {{ r.rule or r.blocked }}">{{ r.status }} {{ r.blocked }}</span>{% else %}<span class="badge {{ 'ok' if r.status < 300 else 'info' if r.status < 400 else 'warn' if r.status < 500 else 'err' }}">{{ r.status }}</span>{% endif %}</td>
+      <td class="num muted">{{ ((r.request_time or 0) * 1000)|round|int }}</td>
+      <td class="agent">{% if r.is_bot %}<span class="badge warn" title="bot score {{ r.bot_score }}">{{ r.bot_name or r.bot_category or 'bot' }}</span>{% else %}{{ r.browser or '' }} {{ (r.browser_version or '').split('.')[0] }}{% if r.os %} · {{ r.os }}{% endif %}{% endif %}</td>
+    </tr>
+    <tr class="row-detail" id="d{{ r.id }}" hidden><td colspan="6">
+      <dl class="kv">
+        <dt>Request</dt><dd><code>{{ r.method }} {{ r.scheme }}://{{ r.host }}{{ r.path }}{% if r.query %}?{{ r.query }}{% endif %}</code></dd>
+        <dt>Location</dt><dd>{{ r.country|country(full=True) }}{% if r.city %} · {{ r.city }}{% endif %}{% if r.as_org %} · AS{{ r.asn }} {{ r.as_org }}{% endif %}</dd>
+        <dt>User-Agent</dt><dd class="ua">{{ r.user_agent or '—' }}</dd>
+        <dt>Device</dt><dd>{{ r.device_type or '—' }}{% if r.device_brand %} · {{ r.device_brand }} {{ r.device_model or '' }}{% endif %} · bot score {{ r.bot_score }}{% if r.bot_category %} ({{ r.bot_category }}){% endif %}</dd>
+        <dt>Referrer</dt><dd class="ua">{{ r.referer or '—' }}</dd>
+        <dt>Upstream</dt><dd>{{ r.upstream_addr or '—' }} {{ r.upstream_status or '' }}</dd>
+        <dt>Protocol</dt><dd>{{ r.http_version or '' }} {{ r.tls_protocol or '' }} · {{ r.accept_language or 'no Accept-Language' }} · {{ r.bytes_sent|bytes }}</dd>
+        <dt>Request ID</dt><dd><code>{{ r.request_id or '' }}</code> · route {{ r.route }} · {{ 'via Cloudflare Tunnel' if r.via == 'tunnel' else 'direct' }}</dd>
+      </dl>
+    </td></tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No requests match.</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% if next_before %}<div class="card-b right"><a class="btn" href="/traffic?{{ qs }}&before={{ next_before }}">Older</a></div>{% endif %}
+</div>
+{% endblock %}

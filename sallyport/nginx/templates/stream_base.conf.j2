@@ -1,0 +1,68 @@
+# Sallyport: stream (layer 4) base (generation {{ generation }})
+
+log_format sp_stream escape=json '{'
+    '"ts":"$time_iso8601","msec":$msec,"ip":"$sp_sclient","route":"$sp_sroute",'
+    '"proto":"$protocol","port":$server_port,"st":$status,'
+    '"bin":$bytes_received,"bout":$bytes_sent,"dur":$session_time,'
+    '"up":"$upstream_addr","sni":"$ssl_preread_server_name"'
+'}';
+access_log {{ stream_log }} sp_stream buffer=16k flush=5s;
+
+# Real client address (PROXY protocol from the multiplexer, else the peer).
+map $proxy_protocol_addr $sp_sclient {
+    ""      $remote_addr;
+    default $proxy_protocol_addr;
+}
+{% if geo_stream %}
+
+geo $remote_addr $sp_scc4 {
+    ranges;
+    default "--";
+    include {{ managed }}/geo/cc4.map;
+}
+{% if geo_v6 %}
+
+geo $remote_addr $sp_scc6 {
+    default "--";
+    include {{ managed }}/geo/cc6.map;
+}
+{% endif %}
+
+map $remote_addr $sp_scc {
+    "~:"    {{ '$sp_scc6' if geo_v6 else 'V6' }};
+    default $sp_scc4;
+}
+{% for p in geo_stream %}
+
+# Geo policy #{{ p.id }} "{{ p.name }}" ({{ p.mode }})
+map $sp_scc ${{ p.var }} {
+    default {{ 1 if p.mode == 'allow' else 0 }};
+    LAN     0;
+    V6      0;
+{% for c in p.countries %}
+    {{ c }}      {{ 0 if p.mode == 'allow' else 1 }};
+{% endfor %}
+}
+{% endfor %}
+{% endif %}
+{% for u in stream_upstreams %}
+
+# {{ u.label }}
+upstream {{ u.name }} {
+{% if u.method %}
+    {{ u.method }};
+{% endif %}
+{% for srv in u.servers %}
+    server {{ srv.addr }} {{ srv.params }};
+{% endfor %}
+}
+{% endfor %}
+
+# Black hole for geo-blocked stream connections (closes immediately).
+server {
+    listen 127.0.0.1:{{ blackhole_port }};
+    listen 127.0.0.1:{{ blackhole_port }} udp;
+    set $sp_sroute "blackhole";
+    access_log off;
+    return "";
+}

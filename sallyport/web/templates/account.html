@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Your account" %}
+{% block content %}
+<div class="page-head"><div><h1>{{ user.username }}</h1><p>Role: <strong>{{ user.role }}</strong></p></div></div>
+<div class="grid g2">
+  <div class="card"><div class="card-h"><h2>Password</h2></div><div class="card-b">
+    <p>Last changed {{ user.updated_at|ago }}.</p><a class="btn" href="/account/password">Change password</a></div></div>
+  <div class="card"><div class="card-h"><h2>Two-factor authentication</h2></div><div class="card-b">
+    {% if user.totp_enabled %}<p><span class="badge ok">enabled</span> Codes from your authenticator app are required at sign-in.</p>
+    {% else %}<p><span class="badge warn">disabled</span> Protect this account with an authenticator app (TOTP).</p>{% endif %}
+    <a class="btn" href="/account/mfa">{{ 'Manage' if user.totp_enabled else 'Set up' }}</a></div></div>
+</div>
+<div class="card mt-2"><div class="card-h"><h2>Active sessions</h2></div>
+  <div class="table-wrap"><table class="table-compact">
+    <thead><tr><th>Signed in</th><th>Last seen</th><th>IP</th><th>Browser</th><th></th></tr></thead>
+    <tbody>
+    {% for s in sessions %}
+      <tr><td>{{ s.created_at|dt }}</td><td>{{ s.last_seen_at|ago }}</td><td>{{ s.ip }}</td><td class="ua">{{ s.user_agent|truncate(80) }}</td>
+        <td class="right">{% if s.id == ctx.session.id %}<span class="badge">this session</span>{% else %}{{ F.post_button('/account/sessions/' ~ s.id ~ '/revoke', 'Sign out') }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table></div></div>
+{% endblock %}

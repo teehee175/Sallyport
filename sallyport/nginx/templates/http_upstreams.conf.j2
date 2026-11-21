@@ -1,0 +1,16 @@
+# Sallyport: http upstream pools ({{ http_upstreams|length }} in use)
+{% for u in http_upstreams %}
+
+# {{ u.label }}
+upstream {{ u.name }} {
+{% if u.method %}
+    {{ u.method }};
+{% endif %}
+{% for srv in u.servers %}
+    server {{ srv.addr }} {{ srv.params }};
+{% endfor %}
+{% if u.keepalive %}
+    keepalive {{ u.keepalive }};
+{% endif %}
+}
+{% endfor %}

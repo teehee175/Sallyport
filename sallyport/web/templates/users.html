@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Users" %}
+{% block content %}
+<div class="page-head"><div><h1>Users</h1>
+  <p><strong>Viewer</strong> reads dashboards and logs. <strong>Operator</strong> also manages hosts, certificates and bans and applies config. <strong>Admin</strong> also manages users, settings and DNS credentials.</p></div></div>
+<div class="card"><div class="card-b">
+  <form method="post" action="/users/new" class="inline-fields">
+    {{ F.csrf_field() }}
+    <div class="field"><label>Username</label><input name="username" required></div>
+    <div class="field"><label>Role</label><select name="role">{% for r in roles %}<option {{ 'selected' if r == 'viewer' }}>{{ r }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Temporary password (≥ 12 chars)</label><input name="password" type="password" minlength="12" required autocomplete="new-password"></div>
+    <button class="btn primary" type="submit">Add user</button>
+  </form>
+</div></div>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>User</th><th>Role</th><th>MFA</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr><td><strong>{{ u.username }}</strong>{% if u.id == user.id %} <span class="badge">you</span>{% endif %}</td>
+      <td><form method="post" action="/users/{{ u.id }}" class="inline">{{ F.csrf_field() }}<input type="hidden" name="action" value="role">
+        <select name="role" data-autosubmit>{% for r in roles %}<option {{ 'selected' if r == u.role }}>{{ r }}</option>{% endfor %}</select>
+        <noscript><button class="btn sm">Set</button></noscript></form></td>
+      <td>{% if u.totp_enabled %}<span class="badge ok">on</span>{% else %}<span class="badge">off</span>{% endif %}</td>
+      <td class="nowrap">{{ u.last_login_at|ago }}<br><small class="muted">{{ u.last_login_ip or '' }}</small></td>
+      <td>{% if u.disabled %}<span class="badge err">disabled</span>{% elif u.locked_until and u.locked_until > now %}<span class="badge warn">locked</span>{% else %}<span class="badge ok">active</span>{% endif %}
+        {% if u.must_change_password %}<br><small class="muted">must change password</small>{% endif %}</td>
+      <td class="right nowrap">
+        <details class="row-detail"><summary class="btn sm">Manage</summary>
+          <div class="mt-1">
+            <form method="post" action="/users/{{ u.id }}" class="inline-fields">{{ F.csrf_field() }}<input type="hidden" name="action" value="password">
+              <input name="password" type="password" placeholder="new temporary password" minlength="12" autocomplete="new-password"><button class="btn sm">Reset password</button></form>
+            <div class="actions mt-1">
+              {{ F.post_button('/users/' ~ u.id, 'Unlock', fields={'action': 'unlock'}) }}
+              {% if u.totp_enabled %}{{ F.post_button('/users/' ~ u.id, 'Reset MFA', confirm='Remove this user\'s authenticator?', fields={'action': 'mfa_reset'}) }}{% endif %}
+              {{ F.post_button('/users/' ~ u.id, 'Enable' if u.disabled else 'Disable', fields={'action': 'toggle'}) }}
+              {{ F.post_button('/users/' ~ u.id, 'Delete', 'btn sm danger', 'Delete ' ~ u.username ~ '?', {'action': 'delete'}) }}
+            </div>
+          </div>
+        </details>
+      </td></tr>
+  {% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

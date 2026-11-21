@@ -1,0 +1,56 @@
+{# `fv`/`fc` come from core.render and prefer re-submitted values after an error. #}
+{% macro text(name, label, value='', help='', type='text', placeholder='', required=False, cls='') -%}
+<div class="field {{ cls }}">
+  <label for="f-{{ name }}">{{ label }}</label>
+  <input id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ fv(name, value) }}" placeholder="{{ placeholder }}" {{ 'required' if required }} autocomplete="off">
+  {% if help %}<div class="help">{{ help|safe }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro area(name, label, value='', help='', rows=4, placeholder='', cls='') -%}
+<div class="field {{ cls }}">
+  <label for="f-{{ name }}">{{ label }}</label>
+  <textarea id="f-{{ name }}" name="{{ name }}" rows="{{ rows }}" placeholder="{{ placeholder }}">{{ fv(name, value) }}</textarea>
+  {% if help %}<div class="help">{{ help|safe }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro check(name, label, value=False, help='') -%}
+<label class="check"><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if fc(name, value) }}>
+  <span>{{ label }}{% if help %}<small class="muted">{{ help|safe }}</small>{% endif %}</span></label>
+{%- endmacro %}
+
+{% macro select(name, label, options, value='', help='', cls='', blank=None) -%}
+{% set cur = fv(name, value) %}
+<div class="field {{ cls }}">
+  <label for="f-{{ name }}">{{ label }}</label>
+  <select id="f-{{ name }}" name="{{ name }}">
+    {% if blank is not none %}<option value="">{{ blank }}</option>{% endif %}
+    {% for opt in options %}
+      {% set ov = opt[0]|string %}
+      <option value="{{ ov }}" {{ 'selected' if ov == cur|string }}>{{ opt[1] }}</option>
+    {% endfor %}
+  </select>
+  {% if help %}<div class="help">{{ help|safe }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro csrf_field() -%}<input type="hidden" name="_csrf" value="{{ csrf }}">{%- endmacro %}
+
+{% macro post_button(action, label, cls='btn sm', confirm='', fields={}) -%}
+<form class="inline" method="post" action="{{ action }}" {% if confirm %}data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  {% for k, val in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ val }}">{% endfor %}
+  <button type="submit" class="{{ cls }}">{{ label }}</button>
+</form>
+{%- endmacro %}
+
+{% macro error_box(error) -%}
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+{% set m = {'valid': 'ok', 'applied': 'ok', 'success': 'ok', 'pending': 'warn', 'queued': 'info', 'running': 'info',
+            'error': 'err', 'failed': 'err', 'expired': 'err', 'rolled_back': 'warn'} %}
+<span class="badge {{ m.get(status, '') }}">{{ status }}</span>
+{%- endmacro %}

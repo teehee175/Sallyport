@@ -1,0 +1,31 @@
+# Sallyport: shared admin-panel proxy body
+{% for c in admin_cidrs %}
+allow {{ c }};
+{% endfor %}
+deny all;
+
+client_max_body_size 5m;
+add_header X-Robots-Tag "noindex, nofollow" always;
+
+location = /login {
+    limit_req zone=sp_admin_login burst=10 nodelay;
+    limit_req_status 429;
+    proxy_pass http://sp_admin_app;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Sallyport-Proxy-Secret {{ proxy_secret|q }};
+    proxy_set_header Connection "";
+}
+
+location / {
+    proxy_pass http://sp_admin_app;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Sallyport-Proxy-Secret {{ proxy_secret|q }};
+    proxy_set_header Connection "";
+    proxy_read_timeout 300s;
+}

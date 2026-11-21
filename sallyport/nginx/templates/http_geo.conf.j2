@@ -1,0 +1,33 @@
+# Sallyport: geolocation (IP data: DB-IP Lite, CC BY 4.0, https://db-ip.com)
+# Only countries referenced by an active policy are loaded.
+# LAN = private ranges (never geo-blocked); V6 = IPv6 client when IPv6 geo is off.
+
+geo $sp_cc4 {
+    ranges;
+    default "--";
+    include {{ managed }}/geo/cc4.map;
+}
+{% if geo_v6 %}
+
+geo $sp_cc6 {
+    default "--";
+    include {{ managed }}/geo/cc6.map;
+}
+{% endif %}
+
+map $remote_addr $sp_cc {
+    "~:"    {{ '$sp_cc6' if geo_v6 else 'V6' }};
+    default $sp_cc4;
+}
+{% for p in geo_http %}
+
+# Geo policy #{{ p.id }} "{{ p.name }}" ({{ p.mode }}: {{ p.countries|join(' ') }})
+map $sp_cc ${{ p.var }} {
+    default {{ 1 if p.mode == 'allow' else 0 }};
+    LAN     0;
+    V6      0;
+{% for c in p.countries %}
+    {{ c }}      {{ 0 if p.mode == 'allow' else 1 }};
+{% endfor %}
+}
+{% endfor %}

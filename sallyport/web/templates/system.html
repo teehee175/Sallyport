@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% set title = "System status" %}
+{% block content %}
+<div class="page-head"><h1>System status</h1></div>
+{% if error %}<div class="alert error">Agent unreachable: {{ error }}</div>{% else %}
+<div class="grid g3">
+  <div class="card"><div class="card-h"><h2>nginx</h2></div><div class="card-b"><dl class="kv">
+    <dt>State</dt><dd>{% if status.nginx.active %}<span class="badge ok">running</span>{% else %}<span class="badge err">stopped</span>{% endif %}</dd>
+    <dt>Version</dt><dd>{{ status.nginx.version }}</dd>
+    <dt>Managed config</dt><dd>{{ 'yes' if status.managed else 'not applied yet' }}</dd>
+    <dt>Sallyport</dt><dd>{{ status.version }}</dd></dl></div></div>
+  <div class="card"><div class="card-h"><h2>Host security</h2></div><div class="card-b"><dl class="kv">
+    <dt>SELinux</dt><dd><span class="badge {{ 'ok' if status.selinux == 'Enforcing' else 'warn' }}">{{ status.selinux }}</span></dd>
+    <dt>firewalld</dt><dd><span class="badge {{ 'ok' if status.firewalld else 'warn' }}">{{ 'running' if status.firewalld else 'not running' }}</span></dd>
+    <dt>Geo database</dt><dd>{% if status.geo.available %}<span class="badge ok">{{ (status.geo.meta.get('country_csv') or {}).get('month', 'ok') }}</span>{% else %}<span class="badge warn">missing</span>{% endif %}
+      {% if status.geo.ipv6 %}<small class="muted">+IPv6</small>{% endif %}</dd></dl></div></div>
+  <div class="card"><div class="card-h"><h2>Potentially conflicting services</h2></div><div class="card-b">
+    {% for s in status.conflicting_services %}<div><strong>{{ s.name }}</strong>
+      <span class="badge {{ 'err' if s.active == 'active' else 'ok' }}">{{ s.active }}</span> <small class="muted">{{ s.enabled }}</small></div>
+    {% else %}<p class="muted mb-0">None installed.</p>{% endfor %}</div></div>
+</div>
+<div class="card mt-2"><div class="card-h"><h2>Ports nginx is listening on</h2></div><div class="table-wrap"><table class="table-compact">
+  <thead><tr><th>Protocol</th><th>Address</th><th class="num">Port</th></tr></thead><tbody>
+  {% for l in status.listeners|sort(attribute='port') %}<tr><td>{{ l.proto }}</td><td>{{ l.addr }}</td><td class="num">{{ l.port }}</td></tr>{% endfor %}
+  </tbody></table></div></div>
+<div class="card mt-2"><div class="card-h"><h2>SELinux denials involving nginx (today)</h2></div><div class="card-b">
+  {% if status.denials %}<pre class="out">{{ status.denials|join('\n') }}</pre>{% else %}<p class="muted mb-0">None.</p>{% endif %}</div></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set title = "Port forwards" %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Port forwards</h1><p>TCP/UDP forwarding. Applying opens the port in nginx, SELinux and firewalld.</p></div>
+  {% if ctx.can('operator') %}<div class="actions"><a class="btn primary" href="/streams/new">New port forward</a></div>{% endif %}
+</div>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Listen</th><th>Upstream</th><th>Restrictions</th><th>Firewall</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for s in streams %}
+    <tr>
+      <td><a href="/streams/{{ s.id }}"><strong>{{ s.name }}</strong></a></td>
+      <td><code>{{ s.listen_address or '*' }}:{{ s.listen_port }}</code> <span class="badge">{{ s.protocol }}</span></td>
+      <td><a href="/upstreams/{{ s.upstream_id }}">{{ s.upstream.name }}</a></td>
+      <td><div class="tags">{% if s.allow_cidrs %}<span class="badge">{{ s.allow_cidrs|length }} allowed subnet(s)</span>{% endif %}
+        {% if s.geo_policy %}<span class="badge">geo: {{ s.geo_policy.name }}</span>{% endif %}
+        {% if s.proxy_protocol %}<span class="badge">PROXY protocol</span>{% endif %}</div></td>
+      <td>{{ 'managed' if s.open_firewall else 'closed' }}</td>
+      <td>{% if s.enabled %}<span class="badge ok">enabled</span>{% else %}<span class="badge">disabled</span>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No port forwards. Existing hand-written ones in <code>/etc/nginx/stream.d/</code> keep working — see <a href="/config/legacy">Legacy</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+<div class="card mt-2"><div class="card-b"><a href="/traffic/streams">View stream session logs →</a></div></div>
+{% endblock %}

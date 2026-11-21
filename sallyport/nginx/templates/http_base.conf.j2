@@ -1,0 +1,134 @@
+# Sallyport: http base (generation {{ generation }})
+
+log_format sp_json escape=json '{'
+    '"ts":"$time_iso8601","msec":$msec,'
+    '"ip":"$remote_addr","host":"$host","route":"$sp_route","blk":"$sp_block",'
+    '"m":"$request_method","scheme":"$scheme","uri":"$request_uri","proto":"$server_protocol",'
+    '"st":$status,"bytes":$body_bytes_sent,"rt":$request_time,'
+    '"ua":"$http_user_agent","ref":"$http_referer","al":"$http_accept_language",'
+    '"chp":"$http_sec_ch_ua_platform","chm":"$http_sec_ch_ua_mobile",'
+    '"up":"$upstream_addr","ust":"$upstream_status","urt":"$upstream_response_time",'
+    '"tls":"$ssl_protocol","rid":"$request_id","cc":"$sp_cc","via":"$sp_via",'
+    '"rule":"$sp_exploit","sfs":"$http_sec_fetch_site"'
+'}';
+access_log {{ http_log }} sp_json buffer=32k flush=2s;
+
+server_tokens off;
+server_names_hash_bucket_size 128;
+server_names_hash_max_size 2048;
+map_hash_bucket_size 128;
+variables_hash_max_size 2048;
+proxy_headers_hash_max_size 1024;
+proxy_headers_hash_bucket_size 128;
+
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384;
+ssl_prefer_server_ciphers off;
+ssl_session_cache shared:SALLYPORT_SSL:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
+# Literal "$" for strings that must not interpolate variables.
+geo $sp_dollar {
+    default "$";
+}
+
+# Connection header towards upstreams: keep-alive unless the client upgrades.
+map $http_upgrade $sp_conn_upstream {
+    default upgrade;
+    ""      "";
+}
+
+# Machines allowed to connect to the tunnel listener. Checked on the connection's own
+# address: allow/deny would see the visitor IP that realip has already substituted.
+geo $realip_remote_addr $sp_tunnel_peer {
+    default 0;
+{% for c in tunnel_peers %}
+    {{ c }} 1;
+{% endfor %}
+}
+
+# Came through cloudflared: on the tunnel listener, or from a connector passing a visitor
+# address to another port (a Cloudflare route can point at :80 instead).
+map "$server_port:$sp_tunnel_peer:$http_cf_connecting_ip" $sp_tunnelled {
+    default 0;
+    "~^{{ tunnel_port }}:" 1;
+    "~^[0-9]+:1:." 1;
+}
+
+# Scheme the client really used: cloudflared speaks plain HTTP to nginx, and Cloudflare
+# passes the original scheme in X-Forwarded-Proto.
+map $http_x_forwarded_proto $sp_cf_proto {
+    default https;
+    http    http;
+}
+
+map $sp_tunnelled $sp_xfp {
+    1       $sp_cf_proto;
+    default $scheme;
+}
+
+map $sp_xfp $sp_fwd_port {
+    https   443;
+    default 80;
+}
+
+# Entry point recorded in the access log.
+map $sp_tunnelled $sp_via {
+    1       tunnel;
+    default "";
+}
+{% if mux %}
+
+# Client address arrives via PROXY protocol from the :443 SNI multiplexer.
+set_real_ip_from 127.0.0.1;
+real_ip_header proxy_protocol;
+{% endif %}
+
+# User-agent classes used by per-host bot blocking.
+map $http_user_agent $sp_ua_class {
+    default "";
+    ""      empty;
+{% for rx, cls in ua_entries %}
+    {{ rx|q }} {{ cls }};
+{% endfor %}
+}
+
+# Common vulnerability-scanner probe paths (per-host "probe shield").
+map $uri $sp_probe {
+    default 0;
+    {{ probe_regex|q }} 1;
+}
+
+# Exploit shield: the rule a request matched, "" if none. Also logged for requests no host
+# handled (unknown Host, bare IP), so those can be banned too.
+map $uri $sp_x_path {
+    default "";
+{% for rx, rule in exploit.path %}
+    {{ rx|q }} {{ rule|q }};
+{% endfor %}
+}
+
+map $request_uri $sp_x_raw {
+    default "";
+{% for rx, rule in exploit.raw %}
+    {{ rx|q }} {{ rule|q }};
+{% endfor %}
+}
+
+map {{ exploit.source|q }} $sp_x_hdr {
+    default "";
+{% for rx, rule in exploit.headers %}
+    {{ rx|q }} {{ rule|q }};
+{% endfor %}
+}
+
+map $sp_x_raw $sp_x_rawhdr {
+    default $sp_x_raw;
+    ""      $sp_x_hdr;
+}
+
+map $sp_x_path $sp_exploit {
+    default $sp_x_path;
+    ""      $sp_x_rawhdr;
+}

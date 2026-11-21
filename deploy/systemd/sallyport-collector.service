@@ -1,0 +1,40 @@
+[Unit]
+Description=Sallyport log collector (geo, device and bot enrichment, auto-ban)
+After=network-online.target postgresql-17.service nginx.service sallyport-agent.service
+
+[Service]
+Type=simple
+User=sallyport-col
+Group=sallyport-col
+SupplementaryGroups=sallyport-rpc
+EnvironmentFile=/etc/sallyport/collector.env
+ExecStart=/usr/local/lib/sallyport/venv/bin/python -m sallyport.collector
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sallyport/collector
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+InaccessiblePaths=-/etc/sallyport/keys/agent.key -/var/lib/sallyport/credentials -/etc/sallyport/letsencrypt -/etc/sallyport/ssl -/etc/sallyport/cloudflared
+
+[Install]
+WantedBy=multi-user.target

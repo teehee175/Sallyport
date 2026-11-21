@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Security" %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head"><div><h1>Security</h1><p>Applies to every host.</p></div></div>
+<div class="tabs"><a href="#bans">Bans ({{ active|length }})</a><a href="#exploits">Exploit shield</a><a href="#geo">Geo policies</a><a href="#bots">Bots &amp; auto-ban</a></div>
+
+<section data-tab="bans">
+  {% if not ro %}
+  <div class="card"><div class="card-b">
+    <form method="post" action="/security/bans" class="ban-form">
+      {{ F.csrf_field() }}
+      <div class="field"><label for="ban-cidr">IP or CIDR</label><input id="ban-cidr" name="cidr" placeholder="203.0.113.7" required></div>
+      <div class="field"><label for="ban-min">Duration</label><select id="ban-min" name="minutes">{% for k, label in durations.items() %}<option value="{{ k }}" {{ 'selected' if k == '1440' }}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field field-reason"><label for="ban-reason">Reason</label><input id="ban-reason" name="reason" placeholder="Optional"></div>
+      <button class="btn primary" type="submit">Ban</button>
+    </form>
+  </div></div>
+  {% endif %}
+  <div class="card"><div class="card-h"><h2>Active bans</h2><small class="muted">Connections are closed on every host and port forward</small></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Address</th><th>Reason</th><th>Source</th><th>Since</th><th>Expires</th><th class="num">Blocked hits</th><th></th></tr></thead>
+      <tbody>
+      {% for b in active %}
+        <tr><td><a href="/traffic/ip/{{ b.cidr.split('/')[0] }}"><code>{{ b.cidr }}</code></a></td><td>{{ b.reason or '' }}</td>
+          <td><span class="badge {{ 'warn' if b.source == 'auto' else '' }}">{{ b.source }}</span> {{ b.created_by or '' }}</td>
+          <td class="nowrap">{{ b.created_at|ago }}</td><td class="nowrap">{{ b.expires_at|ago if b.expires_at else 'never' }}</td>
+          <td class="num">{{ b.hits }}</td>
+          <td class="right">{% if not ro %}{{ F.post_button('/security/bans/' ~ b.id ~ '/delete', 'Unban', 'btn sm') }}{% endif %}</td></tr>
+      {% else %}<tr><td colspan="7" class="empty">No active bans.</td></tr>{% endfor %}
+      </tbody></table></div></div>
+  {% if expired %}
+  <div class="card"><div class="card-h"><h2>Recently expired</h2></div>
+    <div class="table-wrap"><table class="table-compact"><tbody>
+    {% for b in expired %}<tr><td><code>{{ b.cidr }}</code></td><td>{{ b.reason or '' }}</td><td>{{ b.source }}</td><td>expired {{ b.expires_at|ago }}</td><td class="num">{{ b.hits }} hits</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  {% endif %}
+</section>
+
+<section data-tab="exploits" hidden>
+  <form method="post" action="/security/exploits">
+  {{ F.csrf_field() }}
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h2>Global shield</h2><small class="muted">{{ "{:,}".format(hits_total) }} hits in 7 days</small></div><div class="card-b">
+      <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
+        {{ F.check('shield', 'Drop exploit requests on every host', st.get('security.exploit_shield'), 'The connection is closed before the request reaches a backend. Applies to every host, whatever its probe shield setting.') }}
+        {{ F.text('exploit_ban_minutes', 'First ban (minutes)', st.get('autoban.exploit_ban_minutes'), type='number', help='Banned on the first hit, including requests to unknown hosts. Doubles for repeat offenders, up to 30 days. 0 drops without banning.') }}
+      </fieldset>
+      <p class="help muted mt-2">Not banned on the first hit, but still dropped: private ranges and the admin allowlist, requests a browser sent from another page, search crawlers still being verified, and Cloudflare addresses.</p>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>Your own patterns</h2></div><div class="card-b">
+      <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
+        {{ F.area('extra', 'One regular expression per line', st.get('security.exploit_extra'), rows=4, placeholder='/some-new-exploit\\.php', help='Matched against the path and query as sent. Use it to block a new exploit straight away.') }}
+      </fieldset>
+      <p class="help muted mt-2">Only the URL and headers are checked. Attacks in a POST body, such as PHP2Shell, still reach the backend: keep PHP patched, and turn on <em>Reject multipart uploads</em> for hosts that never take uploads.</p>
+    </div></div>
+  </div>
+  {% for label, rules in rule_groups %}
+  <div class="card"><div class="card-h"><h2>{{ label }}</h2></div>
+    <div class="table-wrap"><table class="table-compact rule-table">
+      <thead><tr><th>Rule</th><th class="hide-sm col-cve">CVE</th><th class="num col-hits">Hits</th><th class="hide-sm col-last">Last hit</th></tr></thead>
+      <tbody>
+      {% for r in rules %}
+        {% set h = hits.get(r.id) %}
+        <tr><td><fieldset {{ 'disabled' if ro }} class="fieldset-plain">{{ F.check('rule_' ~ r.id, r.name, r.id not in disabled) }}</fieldset></td>
+          <td class="hide-sm"><small class="muted">{{ r.cve }}</small></td>
+          <td class="num">{% if h %}<a href="/traffic?rule={{ r.id }}">{{ "{:,}".format(h.n) }}</a>{% else %}0{% endif %}</td>
+          <td class="nowrap hide-sm">{{ h.last|ago if h else '' }}</td></tr>
+      {% endfor %}
+      </tbody></table></div></div>
+  {% endfor %}
+  {% if custom %}
+  <div class="card"><div class="card-h"><h2>Your patterns</h2></div>
+    <div class="table-wrap"><table class="table-compact rule-table">
+      <thead><tr><th>Pattern</th><th class="num col-hits">Hits</th><th class="hide-sm col-last">Last hit</th></tr></thead>
+      <tbody>
+      {% for rid, rx in custom %}
+        {% set h = hits.get(rid) %}
+        <tr><td><code>{{ rx }}</code></td>
+          <td class="num">{% if h %}<a href="/traffic?rule={{ rid }}">{{ "{:,}".format(h.n) }}</a>{% else %}0{% endif %}</td>
+          <td class="nowrap hide-sm">{{ h.last|ago if h else '' }}</td></tr>
+      {% endfor %}
+      </tbody></table></div></div>
+  {% endif %}
+  {% if not ro %}<div class="form-actions mt-2"><button class="btn primary" type="submit">Save exploit shield</button></div>{% endif %}
+  </form>
+</section>
+
+<section data-tab="geo" hidden>
+  <div class="card">
+    <div class="card-h"><h2>Geo policies</h2>{% if not ro %}<a class="btn sm primary" href="/security/geo/new">New policy</a>{% endif %}</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Name</th><th>Mode</th><th>Countries</th><th>Action</th><th>Used by</th></tr></thead>
+      <tbody>
+      {% for p in policies %}
+        <tr><td><a href="/security/geo/{{ p.id }}"><strong>{{ p.name }}</strong></a>{% if st.get('geo.default_policy_id') == p.id %} <span class="badge accent">default</span>{% endif %}</td>
+          <td><span class="badge {{ 'warn' if p.mode == 'allow' else 'err' }}">{{ 'allow only' if p.mode == 'allow' else 'block' }}</span></td>
+          <td><div class="tags">{% for c in p.countries %}{{ c|country }}{% endfor %}</div></td>
+          <td>{{ 'close connection (444)' if p.action == 444 else '403 Forbidden' }}</td>
+          <td>{{ usage.get(p.id, 0) }} route(s)</td></tr>
+      {% else %}<tr><td colspan="5" class="empty">No geo policies.</td></tr>{% endfor %}
+      </tbody></table></div>
+    <div class="card-b"><p class="muted mb-0">LAN addresses are never geo-blocked. Set the default policy in <a href="/settings#geo">Settings → Geo</a>. {{ geo_attribution|safe }}.</p></div>
+  </div>
+</section>
+
+<section data-tab="bots" hidden>
+  <form method="post" action="/security/bots">
+  {{ F.csrf_field() }}
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h2>Defaults for new hosts</h2></div><div class="card-b">
+      <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
+        {{ F.check('default_block_scanners', 'Block vulnerability scanners', st.get('bots.default_block_scanners')) }}
+        {{ F.check('default_block_ai', 'Block AI crawlers', st.get('bots.default_block_ai')) }}
+        {{ F.check('default_block_tools', 'Block scripted clients (curl, python, Go…)', st.get('bots.default_block_tools')) }}
+        {{ F.check('default_block_empty_ua', 'Block requests without a User-Agent', st.get('bots.default_block_empty_ua')) }}
+        {{ F.select('block_status', 'Response for blocked bots / geo', [('403', '403 Forbidden'), ('444', 'Close the connection (444)')], st.get('security.block_status')) }}
+      </fieldset>
+      <p class="help muted">Every request is still scored by the collector (signatures, reverse-DNS verification of search engines, datacenter networks, missing headers, request rate, error ratio); see Analytics → Bots.</p>
+    </div></div>
+    <div class="card"><div class="card-h"><h2>Automatic bans</h2></div><div class="card-b">
+      <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
+        {{ F.check('autoban_enabled', 'Ban abusive clients automatically', st.get('autoban.enabled')) }}
+        <div class="form-grid mt-1">
+          {{ F.text('window_minutes', 'Window (minutes)', st.get('autoban.window_minutes'), type='number') }}
+          {{ F.text('ban_minutes', 'First ban (minutes, doubles for repeat offenders)', st.get('autoban.ban_minutes'), type='number') }}
+          {{ F.text('probe_threshold', 'Vulnerability probes', st.get('autoban.probe_threshold'), type='number') }}
+          {{ F.text('scanner_threshold', 'Scanner user-agent hits', st.get('autoban.scanner_threshold'), type='number') }}
+          {{ F.text('catchall_threshold', 'Requests to unknown hosts / bare IP', st.get('autoban.catchall_threshold'), type='number') }}
+          {{ F.text('error_threshold', 'Client errors (4xx)', st.get('autoban.error_threshold'), type='number') }}
+          {{ F.area('exempt_cidrs', 'Never auto-ban', st.get('autoban.exempt_cidrs'), rows=4, cls='full', help='Private ranges and the admin allowlist are always exempt.') }}
+        </div>
+      </fieldset>
+    </div></div>
+  </div>
+  {% if not ro %}<div class="form-actions mt-2"><button class="btn primary" type="submit">Save bot settings</button></div>{% endif %}
+  </form>
+</section>
+{% endblock %}

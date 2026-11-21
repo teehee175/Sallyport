@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% set title = "Job #" ~ job.id %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ job.kind }} <small class="muted">#{{ job.id }}</small></h1>
+    <p>Requested by {{ job.requested_by }} · {{ job.created_at|ago }} · <span data-job-status class="badge info">{{ job.status }}</span></p></div>
+  <div class="actions"><a class="btn" href="{{ back }}" data-job-done {% if job.status not in ('success', 'failed') %}hidden{% endif %}>Done</a></div>
+</div>
+<pre class="out" data-job="{{ job.id }}">{{ job.output or '' }}</pre>
+{% endblock %}

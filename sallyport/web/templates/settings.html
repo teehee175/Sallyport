@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Settings" %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1><p>Admin access, edge, geo-blocking and nginx changes take effect on the next apply.</p></div></div>
+<div class="tabs">
+  <a href="#admin">Admin access</a><a href="#edge">Edge &amp; catch-all</a><a href="#acme">ACME</a><a href="#geo">Geo</a>
+  <a href="#logs">Logging</a><a href="#nginx">nginx &amp; firewall</a><a href="#security">Sign-in security</a>
+</div>
+
+<section data-tab="admin">
+<form method="post" action="/settings/admin" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <p class="muted">You are connecting from <strong>{{ my_ip }}</strong>. The allowlist is enforced by firewalld, nginx and the app.</p>
+  <div class="form-grid">
+    {{ F.area('allowed_cidrs', 'Allowed hosts / subnets', st.get('admin.allowed_cidrs'), rows=5, help='One IP or CIDR per line. Everything else gets 403 (and the firewall drops the admin port).') }}
+    <div>
+      {{ F.text('listen_ip', 'Listen on local IP', st.get('admin.listen_ip'), placeholder='all addresses') }}
+      {{ F.text('port', 'Admin port (self-signed certificate)', st.get('admin.port'), type='number', cls='mt-1') }}
+    </div>
+    {{ F.text('fqdn', 'Optional admin FQDN on :443', st.get('admin.fqdn'), placeholder='proxy.example.com', help='Also serve the panel at https://FQDN with a real certificate (the allowlist still applies).') }}
+    {% set copts = [] %}{% for c in certs %}{% set _ = copts.append((c.id, c.name ~ ' · ' ~ c.status)) %}{% endfor %}
+    {{ F.select('fqdn_cert_id', 'Certificate for the FQDN', copts, st.get('admin.fqdn_cert_id'), blank='— choose —') }}
+    <div class="full">{{ F.check('confirm_lockout', 'I understand my current address may lose access', False) }}</div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+
+<section data-tab="edge" hidden>
+<form method="post" action="/settings/edge" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <div class="form-grid">
+    {{ F.select('catchall_http', 'Unknown host on :80', [('444', 'Close the connection (444) — recommended'), ('403', '403 Forbidden'), ('404', '404 Not Found'), ('redirect', 'Redirect to a URL')], st.get('catchall.http')) }}
+    <div data-show-when="catchall_http=redirect">{{ F.text('catchall_redirect_url', 'Redirect URL', st.get('catchall.redirect_url')) }}</div>
+    {{ F.select('catchall_https', 'Unknown host / bare IP on :443', [('reject', 'Refuse the TLS handshake — reveals no certificate (recommended)'), ('selfsigned', 'Complete TLS with a self-signed certificate, then close (logs the request)')], st.get('catchall.https')) }}
+    {{ F.text('server_ip', 'This server\'s LAN IP', st.get('general.server_ip'), help='Used for the admin certificate.') }}
+    <div class="full">
+      {{ F.check('mux_enabled', 'Enable TLS passthrough (SNI multiplexer on :443)', st.get('mux.enabled'), 'Required for hosts whose backend terminates TLS itself. :443 is then handled at layer 4 and TLS-terminated hosts move to an internal listener (client IPs preserved with PROXY protocol). Legacy files must not listen on :443. nginx restarts on apply.') }}
+      {{ F.check('ipv6', 'Listen on IPv6 too', st.get('general.ipv6')) }}
+    </div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+
+<section data-tab="acme" hidden>
+<form method="post" action="/settings/acme" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <div class="form-grid">
+    {{ F.text('email', "Let's Encrypt account e-mail", st.get('acme.email'), type='email', help='Expiry warnings are sent here. Optional but recommended.') }}
+    <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('staging', 'Use the staging CA for all new certificates (testing)', st.get('acme.staging')) }}</div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+
+<section data-tab="geo" hidden>
+<form method="post" action="/settings/geo" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <p>Database: {% if geo_ok %}<span class="badge ok">installed</span>{% else %}<span class="badge warn">not downloaded</span>{% endif %}
+    {% for k, m in geo_meta.items() %}<small class="muted">{{ k }} {{ m.month }}</small> {% endfor %} · {{ attribution|safe }}</p>
+  <div class="form-grid">
+    {% set popts = [] %}{% for p in policies %}{% set _ = popts.append((p.id, p.name ~ ' (' ~ p.mode ~ ')')) %}{% endfor %}
+    {{ F.select('default_policy_id', 'Default geo policy (hosts set to "inherit")', popts, st.get('geo.default_policy_id'), blank='— none —') }}
+    <div class="field">
+      {{ F.check('enabled', 'Geo-blocking enabled', st.get('geo.enabled')) }}
+      {{ F.check('city', 'City-level location for analytics (~130 MB download)', st.get('geo.city')) }}
+      {{ F.check('ipv6', 'Geo-block IPv6 too (large tables; off = IPv6 clients are never geo-blocked)', st.get('geo.ipv6')) }}
+    </div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+<form method="post" action="/settings/geo/update" class="card"><div class="card-b actions">
+  {{ F.csrf_field() }}<button class="btn">Update geo databases now</button><small class="muted">Runs monthly by itself.</small></div></form>
+</section>
+
+<section data-tab="logs" hidden>
+<form method="post" action="/settings/logs" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <div class="form-grid">
+    {{ F.text('retention_days', 'Keep traffic logs for (days)', st.get('logs.retention_days'), type='number') }}
+    <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('store_query', 'Store query strings (may contain tokens/PII)', st.get('logs.store_query')) }}</div>
+    <div class="full"><h3>Remote syslog forwarding</h3><p class="muted">Sends every enriched event as JSON (RFC 5424) to a SIEM / Graylog / Loki. The traffic database itself can also live on a remote PostgreSQL server — see the README.</p></div>
+    <div class="field">{{ F.check('syslog_enabled', 'Forward events', st.get('logs.syslog_enabled')) }}</div>
+    {{ F.text('syslog_host', 'Syslog host', st.get('logs.syslog_host')) }}
+    {{ F.text('syslog_port', 'Port', st.get('logs.syslog_port'), type='number') }}
+    {{ F.select('syslog_proto', 'Transport', [('udp', 'UDP'), ('tcp', 'TCP (octet-counted)')], st.get('logs.syslog_proto')) }}
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+
+<section data-tab="nginx" hidden>
+<form method="post" action="/settings/nginx" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <div class="form-grid">
+    {{ F.text('worker_connections', 'Worker connections', st.get('nginx.worker_connections'), type='number') }}
+    {{ F.text('client_max_body_size', 'Default max upload size', st.get('nginx.client_max_body_size')) }}
+    <div class="field">
+      {{ F.check('http2', 'HTTP/2', st.get('nginx.http2')) }}
+      {{ F.check('include_legacy', 'Load legacy conf.d / stream.d files', st.get('nginx.include_legacy')) }}
+      {{ F.check('legacy_access_log', 'Also write the classic /var/log/nginx/access.log', st.get('nginx.legacy_access_log')) }}
+    </div>
+    <div class="field">
+      {{ F.check('firewall_manage', 'Manage firewalld (http/https, port forwards, admin port rules)', st.get('firewall.manage')) }}
+      {{ F.text('firewall_zone', 'firewalld zone', st.get('firewall.zone'), placeholder='default zone', cls='mt-1') }}
+    </div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+
+<section data-tab="security" hidden>
+<form method="post" action="/settings/security" class="card"><div class="card-b">
+  {{ F.csrf_field() }}
+  <div class="form-grid">
+    {{ F.text('session_hours', 'Session lifetime (hours)', st.get('security.session_hours'), type='number') }}
+    {{ F.text('idle_minutes', 'Sign out after inactivity (minutes)', st.get('security.idle_minutes'), type='number') }}
+    {{ F.text('login_max_attempts', 'Failed sign-ins before lockout', st.get('security.login_max_attempts'), type='number') }}
+    {{ F.text('lockout_minutes', 'Lockout duration (minutes)', st.get('security.lockout_minutes'), type='number') }}
+    <div class="full">{{ F.check('require_mfa', 'Require two-factor authentication for every user', st.get('security.require_mfa')) }}</div>
+  </div>
+  <div class="form-actions"><button class="btn primary">Save</button></div>
+</div></form>
+</section>
+{% endblock %}

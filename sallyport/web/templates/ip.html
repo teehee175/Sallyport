@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = ip %}
+{% block crumbs %}<a href="/traffic">Traffic</a> / {{ ip }}{% endblock %}
+{% block content %}
+{% set st = p.stats %}
+<div class="page-head">
+  <div><h1>{{ ip }}</h1>
+    <p>{% if st.country %}{{ st.country|country(full=True) }} · {% endif %}{{ st.city or '' }}{{ ', ' if st.city and st.region }}{{ st.region or '' }} {{ 'private network' if private and not st.country else '' }}
+      {% if st.as_org %}· AS{{ st.asn }} {{ st.as_org }}{% endif %}</p></div>
+  <div class="actions">
+    {% if bans %}{% for b in bans %}<span class="badge err">banned ({{ b.cidr }}) {{ 'until ' ~ (b.expires_at|dt) if b.expires_at else 'permanently' }}</span>
+      {% if ctx.can('operator') %}{{ F.post_button('/security/bans/' ~ b.id ~ '/delete', 'Unban', 'btn sm') }}{% endif %}{% endfor %}
+    {% elif ctx.can('operator') and not private %}
+      <form method="post" action="/security/bans" class="inline-fields">
+        {{ F.csrf_field() }}<input type="hidden" name="cidr" value="{{ ip }}"><input type="hidden" name="back" value="/traffic/ip/{{ ip }}">
+        <select name="minutes"><option value="60">1 hour</option><option value="1440" selected>1 day</option><option value="10080">1 week</option><option value="0">permanent</option></select>
+        <input name="reason" placeholder="reason" size="14">
+        <button class="btn danger" type="submit">Ban</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+<div class="kpis">
+  <div class="kpi"><div class="k">Requests</div><div class="v">{{ "{:,}".format(st.requests or 0) }}</div><div class="s">{{ (st.bytes or 0)|bytes }}</div></div>
+  <div class="kpi"><div class="k">Blocked</div><div class="v">{{ "{:,}".format(st.blocked or 0) }}</div></div>
+  <div class="kpi"><div class="k">Bot score</div><div class="v">{{ st.max_score or 0 }}</div><div class="s">{{ 'classified as bot' if st.bot else 'looks human' }}</div></div>
+  <div class="kpi"><div class="k">First seen</div><div class="v">{{ st.first_seen|ago }}</div><div class="s">last {{ st.last_seen|ago }}</div></div>
+  <div class="kpi"><div class="k">Stream sessions</div><div class="v">{{ p.streams.sessions or 0 }}</div><div class="s">{{ (p.streams.bytes or 0)|bytes }}</div></div>
+</div>
+<div class="grid g3">
+  <div class="card"><div class="card-h"><h2>Identity</h2></div><div class="card-b"><dl class="kv">
+    <dt>Reverse DNS</dt><dd>{{ p.intel.rdns or '—' }}</dd>
+    <dt>Verified crawler</dt><dd>{{ p.intel.verified_bot or '—' }}</dd>
+    <dt>Fake crawler</dt><dd>{% if p.intel.fake_bot %}<span class="badge err">claims {{ p.intel.fake_bot }}</span>{% else %}—{% endif %}</dd>
+    <dt>Network</dt><dd>{{ st.as_org or '—' }}</dd></dl></div></div>
+  <div class="card"><div class="card-h"><h2>Hosts</h2></div><table class="table-compact"><tbody>
+    {% for r in p.hosts %}<tr><td>{{ r.key }}</td><td class="num">{{ r.n }}</td></tr>{% else %}<tr><td class="empty">—</td></tr>{% endfor %}</tbody></table></div>
+  <div class="card"><div class="card-h"><h2>Status / blocks</h2></div><table class="table-compact"><tbody>
+    {% for r in p.statuses %}<tr><td>{{ r.key }}</td><td class="num">{{ r.n }}</td></tr>{% endfor %}
+    {% for r in p.blocked %}<tr><td><span class="badge err">{{ r.key }}</span></td><td class="num">{{ r.n }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="grid g2 mt-2">
+  <div class="card"><div class="card-h"><h2>Top paths</h2></div><table class="table-compact"><tbody>
+    {% for r in p.paths %}<tr><td class="truncate">{{ r.key }}</td><td class="num">{{ r.n }}</td></tr>{% else %}<tr><td class="empty">—</td></tr>{% endfor %}</tbody></table></div>
+  <div class="card"><div class="card-h"><h2>User agents</h2></div><table class="table-compact"><tbody>
+    {% for r in p.agents %}<tr><td class="ua">{{ r.key }}</td><td class="num">{{ r.n }}</td></tr>{% else %}<tr><td class="empty">—</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="card mt-2"><div class="card-h"><h2>Recent requests</h2><a class="btn sm ghost" href="/traffic?ip={{ ip }}">All</a></div>
+  <div class="table-wrap"><table class="table-compact"><tbody>
+  {% for r in recent %}<tr><td class="nowrap">{{ r.ts|dt('%m-%d %H:%M:%S') }}</td><td><span class="badge">{{ r.method }}</span> {{ r.host }}<span class="truncate">{{ r.path }}</span></td>
+    <td class="num">{{ r.status }}</td><td>{% if r.blocked %}<span class="badge err">{{ r.blocked }}</span>{% endif %}</td></tr>
+  {% else %}<tr><td class="empty">No requests.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

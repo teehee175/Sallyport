@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Legacy nginx files" %}
+{% block crumbs %}<a href="/config">Apply &amp; history</a> / Legacy{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Legacy nginx files</h1>
+  <p>Hand-written files in <code>conf.d/</code> and <code>stream.d/</code>, loaded after Sallyport's own config. Import, verify, then disable.</p></div></div>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+{% for e in entries %}
+<div class="card">
+  <div class="card-h">
+    <h2><code>{{ e.path.split("/")[-2] }}/{{ e.name }}</code> {% if e.enabled %}<span class="badge ok">loaded</span>{% else %}<span class="badge">disabled</span>{% endif %}</h2>
+    <div class="actions">
+      {% if ctx.can('admin') %}
+      <a class="btn sm" href="/config/legacy/view?name={{ e.name }}&context={{ e.context }}">View</a>
+      {% if e.context == 'http' %}{{ F.post_button('/config/legacy/import', 'Import as hosts', 'btn sm primary', 'Create disabled draft hosts from this file?', {'name': e.name, 'context': e.context}) }}{% endif %}
+      {{ F.post_button('/config/legacy/toggle', 'Disable' if e.enabled else 'Enable', 'btn sm ' ~ ('danger' if e.enabled else ''),
+                       ('Stop loading ' ~ e.name ~ '? Its sites/ports stop working unless managed hosts replace them.') if e.enabled else '',
+                       {'name': e.name, 'context': e.context, 'enable': '' if e.enabled else '1'}) }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="card-b">
+    {% if e.error %}<div class="alert warning">Parse warning: {{ e.error }}</div>{% endif %}
+    {% for srv in e.servers %}
+      <div class="grid g2 mb-0">
+        <div><strong>{{ srv.server_name|join(', ') or '(no server_name)' }}</strong><br>
+          <small class="muted">listen {% for l in srv.listen %}<code>{{ l.spec }}</code> {% endfor %}</small>
+          {% for n in srv.server_name %}{% if n in managed %}<br><span class="badge warn">also managed: {{ managed[n].name }}</span>{% endif %}{% endfor %}
+          {% if srv.ssl_certificate %}<br><small class="muted">cert {{ srv.ssl_certificate }}</small>{% endif %}
+          {% if srv.includes %}<br><small class="muted">includes {{ srv.includes|join(', ') }}</small>{% endif %}
+        </div>
+        <div>{% if srv.proxy_pass %}<div><small>→ <code>{{ srv.proxy_pass }}</code></small></div>{% endif %}
+          {% for l in srv.locations %}<div><small><code>{{ l.path }}</code> {% if l.proxy_pass %}→ <code>{{ l.proxy_pass }}</code>{% else %}<span class="muted">{{ l.directives|join(', ')|truncate(60) }}</span>{% endif %}</small></div>{% endfor %}
+        </div>
+      </div>
+      {% if not loop.last %}<hr>{% endif %}
+    {% else %}<p class="muted mb-0">No server blocks{% if e.upstreams %} (upstreams: {{ e.upstreams.keys()|join(', ') }}){% endif %}.</p>{% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="empty">No legacy files.</div></div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,250 @@
+{% macro acme() %}
+    location ^~ /.well-known/acme-challenge/ {
+        root {{ acme_webroot }};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+{% endmacro %}
+{% macro guards(h) %}
+    set $sp_route "h{{ h.id }}";
+    set $sp_block "";
+    if ($sp_banned) { set $sp_block "ban"; return 444; }
+{% if shield %}
+    if ($sp_exploit) { set $sp_block "exploit"; return 444; }
+{% endif %}
+{% if h.tunnel_only %}
+    if ($sp_tunnelled = 0) { set $sp_block "direct"; return 444; }
+{% endif %}
+{% if h.geo %}
+    if (${{ h.geo.var }}) { set $sp_block "geo"; return {{ h.geo.action }}; }
+{% endif %}
+{% for cls, on in h.bots.items() if on %}
+    if ($sp_ua_class = "{{ cls }}") { set $sp_block "bot"; return {{ h.block_status }}; }
+{% endfor %}
+{% if h.block_multipart %}
+    if ($content_type ~* "^multipart/") { set $sp_block "multipart"; return 415; }
+{% endif %}
+{% for c in h.deny_cidrs %}
+    deny {{ c }};
+{% endfor %}
+{% if h.allow_cidrs %}
+{% for c in h.connectors %}
+    deny {{ c }};
+{% endfor %}
+{% endif %}
+{% for c in h.allow_cidrs %}
+    allow {{ c }};
+{% endfor %}
+{% if h.allow_cidrs %}
+    deny all;
+{% endif %}
+{% if h.rate %}
+    limit_req zone=sp_h{{ h.id }} burst={{ h.rate.burst }} nodelay;
+    limit_req_status 429;
+{% endif %}
+    client_max_body_size {{ h.body_size }};
+{% endmacro %}
+{% macro body(h) %}
+{{ guards(h) }}
+{{ acme() }}
+{% if h.restricted %}
+    location @sp_refused {
+        set $sp_block "allowlist";
+        return {{ h.block_status }};
+    }
+
+{% endif %}
+{% if h.maintenance %}
+    # Maintenance gate: visitors without the unlock cookie see the maintenance page.
+    location = {{ h.maintenance.unlock_path }} {
+        access_log off;
+        default_type text/plain;
+{% for k, val in h.base_headers %}
+        add_header {{ k }} {{ val|q }} always;
+{% endfor %}
+        if ($arg_key = {{ h.maintenance.key|q }}) {
+            add_header Set-Cookie {{ h.maintenance.set_cookie|q }} always;
+            return 302 /;
+        }
+        return 302 /?error=1;
+    }
+
+    location = /__sp_maintenance {
+        internal;
+        default_type text/html;
+{% for k, val in h.base_headers %}
+        add_header {{ k }} {{ val|q }} always;
+{% endfor %}
+        add_header Cache-Control "no-store" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        return {{ h.maintenance.status }} {{ h.maintenance.html|ql }};
+    }
+
+{% endif %}
+{% for loc in h.locations %}
+    location {{ loc.modifier }}{{ loc.token }} {
+{% if h.probe_shield and not loc.allow_cidrs %}
+        if ($sp_probe) { set $sp_block "probe"; return 444; }
+{% endif %}
+{% if loc.allow_cidrs %}
+{% for c in h.deny_cidrs + h.connectors %}
+        deny {{ c }};
+{% endfor %}
+{% endif %}
+{% for c in loc.allow_cidrs %}
+        allow {{ c }};
+{% endfor %}
+{% if loc.allow_cidrs %}
+        deny all;
+        error_page 403 = @sp_refused;
+{% endif %}
+{% if h.maintenance and not loc.maintenance_bypass %}
+        if ($cookie_{{ h.maintenance.cookie_name }} != {{ h.maintenance.cookie_value|q }}) {
+            rewrite ^ /__sp_maintenance last;
+        }
+{% endif %}
+{% if loc.client_max_body_size %}
+        client_max_body_size {{ loc.client_max_body_size }};
+{% endif %}
+{% for k, val in loc.add_headers %}
+        add_header {{ k }} {{ val|q }} always;
+{% endfor %}
+{% if loc.action == 'proxy' %}
+        proxy_pass {{ loc.proxy_pass }};
+        proxy_http_version 1.1;
+        proxy_set_header Host {{ loc.host_header|q }};
+{% if loc.send_host %}
+        # The backend answers as {{ loc.send_host }}: keep visitors on the name they used.
+        proxy_redirect ~*^https?://{{ loc.send_host_re }}(?::[0-9]+)?(/.*)?$ $sp_xfp://$host$1;
+        proxy_cookie_domain {{ loc.send_host }} $host;
+{% endif %}
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $sp_xfp;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $sp_fwd_port;
+        proxy_set_header X-Request-ID $request_id;
+{% if loc.websocket %}
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $sp_conn_upstream;
+{% else %}
+        proxy_set_header Connection "";
+{% endif %}
+{% for k, val in loc.request_headers %}
+        proxy_set_header {{ k }} {{ val|q }};
+{% endfor %}
+        proxy_connect_timeout {{ loc.connect_timeout }}s;
+        proxy_send_timeout {{ loc.send_timeout }}s;
+        proxy_read_timeout {{ loc.read_timeout }}s;
+{% if not loc.buffering %}
+        proxy_buffering off;
+        proxy_request_buffering off;
+{% endif %}
+{% if loc.tls %}
+        proxy_ssl_server_name on;
+        proxy_ssl_name {{ loc.tls_sni }};
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+{% if loc.tls_verify %}
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate {{ ca_bundle }};
+{% endif %}
+{% endif %}
+{% elif loc.action == 'redirect' %}
+        return {{ loc.redirect_code }} {{ loc.redirect_url|q }};
+{% else %}
+        default_type text/plain;
+        return {{ loc.return_code }}{% if loc.return_body %} {{ loc.return_body|ql }}{% endif %};
+{% endif %}
+    }
+
+{% endfor %}
+{% if not h.locations %}
+    location / {
+        return 404;
+    }
+{% endif %}
+{% endmacro %}
+{% macro redirect_server(h) %}
+server {
+{% for l in http_listens %}
+    listen {{ l }};
+{% endfor %}
+    server_name {{ h.domains|join(' ') }};
+    set $sp_route "h{{ h.id }}";
+    set $sp_block "";
+    if ($sp_banned) { set $sp_block "ban"; return 444; }
+{% if shield %}
+    if ($sp_exploit) { set $sp_block "exploit"; return 444; }
+{% endif %}
+{% if h.tunnel_only %}
+    if ($sp_tunnelled = 0) { set $sp_block "direct"; return 444; }
+{% endif %}
+{{ acme() }}
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+{% endmacro %}
+# Host #{{ h.id }}: {{ h.name }}
+# Domains: {{ h.domains|join(', ') }}
+# TLS mode: {{ h.mode }}{% if h.cert is defined and h.fallback_cert %} (certificate pending - fallback in use){% endif %}
+
+
+{% if h.mode == 'passthrough' %}
+# TLS goes untouched through the :443 SNI multiplexer (stream/10-mux.conf); this is plain HTTP only.
+{% if h.force_https %}
+{{ redirect_server(h) }}
+{% endif %}
+{% else %}
+{% if h.rate %}
+limit_req_zone $binary_remote_addr zone=sp_h{{ h.id }}:10m rate={{ h.rate.rps }}r/s;
+
+{% endif %}
+server {
+{% if h.mode == 'terminate' %}
+{% for l in https_listens %}
+    listen {{ l }};
+{% endfor %}
+{% endif %}
+{% if h.mode == 'none' or not h.force_https %}
+{% for l in http_listens %}
+    listen {{ l }};
+{% endfor %}
+{% endif %}
+    server_name {{ h.domains|join(' ') }};
+{% if h.mode == 'terminate' %}
+    ssl_certificate     {{ h.cert }};
+    ssl_certificate_key {{ h.key }};
+{% endif %}
+{% if h.tunnel and not mux %}
+    # A Cloudflare route can point here instead of the tunnel listener.
+{% for c in tunnel.trusted %}
+    set_real_ip_from {{ c }};
+{% endfor %}
+    real_ip_header CF-Connecting-IP;
+{% endif %}
+{{ body(h) }}
+}
+{% if h.mode == 'terminate' and h.force_https %}
+
+{{ redirect_server(h) }}
+{% endif %}
+{% if h.tunnel %}
+
+# Cloudflare Tunnel: cloudflared connects here. Cloudflare already did TLS and the HTTPS
+# redirect, so none here; the visitor's address is CF-Connecting-IP.
+server {
+    listen {{ tunnel.listen }};
+    server_name {{ h.domains|join(' ') }};
+{% for c in tunnel.trusted %}
+    set_real_ip_from {{ c }};
+{% endfor %}
+    real_ip_header CF-Connecting-IP;
+{{ body(h) }}
+{% if tunnel.remote %}
+    if ($sp_tunnel_peer = 0) { set $sp_block "peer"; return 444; }
+{% endif %}
+}
+{% endif %}
+{% endif %}

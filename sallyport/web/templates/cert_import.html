@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Import certificates" %}
+{% block crumbs %}<a href="/certs">Certificates</a> / Import{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Import existing certificates</h1><p>Certificates found in <code>/etc/letsencrypt/live</code>. Importing references the files in place; their current renewal keeps working.</p></div></div>
+{{ F.error_box(error) }}
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Lineage</th><th>Names</th><th>Expires</th><th></th></tr></thead>
+  <tbody>
+  {% for c in found %}
+    <tr><td><strong>{{ c.name }}</strong><br><small class="muted">{{ c.cert_path }}</small></td>
+      <td><div class="tags">{% for n in c.sans or [] %}<span class="badge accent">{{ n }}</span>{% endfor %}</div>{% if c.error %}<small class="muted">{{ c.error }}</small>{% endif %}</td>
+      <td>{{ (c.not_after or '')[:10] }}</td>
+      <td class="right">{% if c.cert_path in existing %}<span class="badge ok">imported</span>{% elif c.cert_path %}
+        {{ F.post_button('/certs/import', 'Import', 'btn sm primary', fields={'cert_path': c.cert_path, 'key_path': c.key_path, 'name': c.name}) }}{% endif %}</td></tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">Nothing found.</td></tr>
+  {% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

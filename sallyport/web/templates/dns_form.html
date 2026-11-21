@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New DNS provider" if new else p.name %}
+{% block crumbs %}<a href="/dns">DNS providers</a> / {{ title }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ title }}</h1>{% if not new %}<p>Stored credentials: {{ p.hint or 'sealed' }}</p>{% endif %}</div>
+  {% if not new %}<div class="actions">
+    {{ F.post_button('/dns/' ~ p.id ~ '/test', 'Test credentials', 'btn') }}
+    {{ F.post_button('/dns/' ~ p.id ~ '/delete', 'Delete', 'btn danger', 'Delete this provider?') }}</div>{% endif %}
+</div>
+{{ F.error_box(error) }}
+<form method="post" action="{{ '/dns/new' if new else '/dns/' ~ p.id }}" autocomplete="off">
+{{ F.csrf_field() }}
+<fieldset>
+  <legend>Provider</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Name', p.name, required=True, placeholder='cloudflare-main') }}
+    {% if new %}{{ F.select('kind', 'Type', [('cloudflare', 'Cloudflare'), ('route53', 'AWS Route 53')], p.kind) }}
+    {% else %}<div class="field"><span class="lbl">Type</span>{{ 'Cloudflare' if p.kind == 'cloudflare' else 'AWS Route 53' }}<input type="hidden" name="kind" value="{{ p.kind }}"></div>{% endif %}
+    {{ F.text('propagation_seconds', 'DNS propagation wait (seconds, Cloudflare)', p.propagation_seconds, type='number') }}
+  </div>
+</fieldset>
+<fieldset {% if not new and p.kind != 'cloudflare' %}hidden{% endif %} data-show-when="kind=cloudflare">
+  <legend>Cloudflare credentials {% if not new %}<small class="muted">(leave blank to keep)</small>{% endif %}</legend>
+  <div class="form-grid">
+    {{ F.text('cf_token', 'API token (recommended)', '', type='password', cls='full', help='Create at dash.cloudflare.com → My Profile → API Tokens with <strong>Zone:DNS:Edit</strong> on the zones you need (plus Zone:Zone:Read).') }}
+    {{ F.text('cf_email', 'or: account e-mail', '') }}
+    {{ F.text('cf_key', 'and Global API key', '', type='password') }}
+  </div>
+</fieldset>
+<fieldset {% if not new and p.kind != 'route53' %}hidden{% endif %} data-show-when="kind=route53">
+  <legend>Route 53 credentials {% if not new %}<small class="muted">(leave blank to keep)</small>{% endif %}</legend>
+  <div class="form-grid">
+    {{ F.select('aws_mode', 'Credentials', [('keys', 'Access key for a dedicated IAM user (recommended)'), ('ambient', "Use root's ~/.aws/credentials on this server")], 'keys') }}
+    <div></div>
+    <div class="full" data-show-when="aws_mode=keys"><div class="form-grid">
+      {{ F.text('aws_key_id', 'Access key ID', '') }}
+      {{ F.text('aws_secret', 'Secret access key', '', type='password') }}
+      {{ F.text('aws_session_token', 'Session token (optional)', '', type='password') }}
+    </div>
+    <p class="help muted">Minimum IAM policy: <code>route53:ListHostedZones</code>, <code>route53:GetChange</code> on *, and <code>route53:ChangeResourceRecordSets</code> on the hosted zones you issue for.</p></div>
+  </div>
+</fieldset>
+<div class="form-actions"><a class="btn" href="/dns">Cancel</a><button class="btn primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

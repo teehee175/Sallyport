@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New path" if new else "Path " ~ loc.path %}
+{% block crumbs %}<a href="/hosts">Hosts</a> / <a href="/hosts/{{ h.id }}">{{ h.name }}</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head"><div><h1>{{ title }}</h1><p>{{ (h.domains or [])|join(', ') }}</p></div></div>
+{{ F.error_box(error) }}
+<form method="post" action="{{ '/hosts/' ~ h.id ~ '/locations/new' if new else '/locations/' ~ loc.id }}">
+{{ F.csrf_field() }}
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Match</legend>
+  <div class="form-grid">
+    {{ F.text('path', 'Path', loc.path, required=True, help='Prefix paths match everything below them (<code>/api/</code> matches <code>/api/v1/users</code>). The most specific prefix wins.') }}
+    {{ F.select('match_type', 'Match type', [('prefix', 'Prefix'), ('exact', 'Exact'), ('regex', 'Regex (case-sensitive)'), ('iregex', 'Regex (case-insensitive)')], loc.match_type) }}
+    {{ F.text('sort_order', 'Order (regex locations are tried in this order)', loc.sort_order, type='number') }}
+    <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('enabled', 'Enabled', loc.enabled) }}</div>
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Action</legend>
+  <div class="form-grid">
+    {{ F.select('action', 'What to do', [('proxy', 'Proxy to an upstream'), ('redirect', 'Redirect'), ('return', 'Return a fixed response')], loc.action) }}
+    <div data-show-when="action=proxy">
+      {% set opts = [] %}{% for u in upstreams %}{% set _ = opts.append((u.id, u.name ~ ' (' ~ u.protocol ~ ')')) %}{% endfor %}
+      {{ F.select('upstream_id', 'Upstream', opts, loc.upstream_id, blank='— choose —', help='<a href="/upstreams/new">Create an upstream</a>') }}
+    </div>
+    <div class="full" data-show-when="action=proxy">
+      <div class="form-grid">
+        {{ F.select('path_mode', 'Path sent upstream', [('keep', 'Unchanged (/api/x → /api/x)'), ('strip', 'Strip the prefix (/api/x → /x)'), ('replace', 'Replace the prefix')], loc.path_mode) }}
+        <div data-show-when="path_mode=replace">{{ F.text('upstream_path', 'Replacement prefix', loc.upstream_path or '', placeholder='/v2/') }}</div>
+        {{ F.select('host_mode', 'Hostname sent upstream', [('keep', 'The name the visitor used'), ('custom', 'A different hostname'), ('address', 'The upstream server address')], 'custom' if loc.upstream_host else ('keep' if loc.preserve_host else 'address'), help='Kubernetes ingress and virtual hosts choose the site from this.') }}
+        <div data-show-when="host_mode=custom">{{ F.text('upstream_host', 'Hostname the backend expects', loc.upstream_host or '', placeholder='app.lan.example.org', help='Sent as Host and TLS SNI. Redirects and cookies naming it are changed back to the public name.') }}</div>
+        <div class="field">
+          <span class="lbl">Behaviour</span>
+          {{ F.check('websocket', 'Allow WebSocket upgrades', loc.websocket) }}
+          {{ F.check('buffering', 'Buffer responses', loc.buffering, 'Untick for SSE / streaming / large downloads.') }}
+          {{ F.check('maintenance_bypass', 'Bypass the maintenance gate', loc.maintenance_bypass, 'e.g. health checks') }}
+        </div>
+        <div class="field">
+          <span class="lbl">Timeouts (seconds)</span>
+          <div class="inline-fields">
+            {{ F.text('connect_timeout', 'Connect', loc.connect_timeout, type='number') }}
+            {{ F.text('read_timeout', 'Read', loc.read_timeout, type='number') }}
+            {{ F.text('send_timeout', 'Send', loc.send_timeout, type='number') }}
+          </div>
+        </div>
+        {{ F.area('request_headers', 'Extra request headers to the upstream', loc.request_headers, rows=3, placeholder='X-Env: prod') }}
+        {{ F.text('client_max_body_size', 'Max upload size (override)', loc.client_max_body_size or '', placeholder='host default') }}
+      </div>
+    </div>
+    <div class="full" data-show-when="action=redirect">
+      <div class="form-grid">
+        {{ F.text('redirect_url', 'Redirect to', loc.redirect_url or '', placeholder='https://new.example.com$request_uri', help='nginx variables such as <code>$request_uri</code> are allowed.') }}
+        {{ F.select('redirect_code', 'Status', [(301, '301 permanent'), (302, '302 temporary'), (307, '307 temporary (keep method)'), (308, '308 permanent (keep method)')], loc.redirect_code) }}
+      </div>
+    </div>
+    <div class="full" data-show-when="action=return">
+      <div class="form-grid">
+        {{ F.text('return_code', 'Status code', loc.return_code, type='number') }}
+        {{ F.area('return_body', 'Body (plain text)', loc.return_body or '', rows=3) }}
+      </div>
+    </div>
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Path-level options</legend>
+  <div class="form-grid">
+    {{ F.area('allow_cidrs', 'Only allow these IPs/subnets for this path', loc.allow_cidrs, rows=3, help='Everyone else is refused, and this path skips the probe shield. Replaces the host allowlist here (host deny entries still apply). Use for /wp-login.php, /wp-admin and similar.') }}
+    {{ F.area('response_headers', 'Extra response headers', loc.response_headers, rows=3, placeholder='Cache-Control: max-age=3600') }}
+  </div>
+</fieldset>
+{% if not ro %}
+<div class="form-actions">
+  <a class="btn" href="/hosts/{{ h.id }}">Cancel</a>
+  <button class="btn primary" type="submit">{{ 'Add path' if new else 'Save path' }}</button>
+</div>
+{% endif %}
+</form>
+{% endblock %}

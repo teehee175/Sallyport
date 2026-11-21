@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% set title = "Dashboard" %}
+{% block content %}
+{% set s = data.get('summary', {}) %}
+<div class="page-head">
+  <div><h1>Dashboard</h1><p>Last 24 hours</p></div>
+  <div class="actions">
+    <a class="btn" href="/analytics">Analytics</a>
+    {% if ctx.can('operator') %}<a class="btn primary" href="/hosts/new">New host</a>{% endif %}
+  </div>
+</div>
+{% if log_error %}<div class="alert error">Traffic database unavailable: {{ log_error }}</div>{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><div class="k">Requests</div><div class="v">{{ "{:,}".format(s.requests or 0) }}</div><div class="s">{{ (s.bytes or 0)|bytes }} served</div></div>
+  <div class="kpi"><div class="k">Human visitors</div><div class="v">{{ "{:,}".format(s.visitors or 0) }}</div><div class="s">{{ "{:,}".format(s.unique_ips or 0) }} unique IPs</div></div>
+  <div class="kpi"><div class="k">Bot share</div><div class="v">{{ ((100 * (s.bot_requests or 0) / s.requests)|round|int) if s.requests else 0 }}%</div><div class="s">{{ "{:,}".format(s.bot_requests or 0) }} requests</div></div>
+  <div class="kpi"><div class="k">Blocked</div><div class="v">{{ "{:,}".format(s.blocked or 0) }}</div><div class="s">{{ counts.bans }} active bans</div></div>
+  <div class="kpi"><div class="k">5xx errors</div><div class="v">{{ "{:,}".format(s.errors_5xx or 0) }}</div><div class="s">{{ "{:,}".format(s.errors_4xx or 0) }} 4xx</div></div>
+  <div class="kpi"><div class="k">p95 response</div><div class="v">{{ ((s.p95 or 0) * 1000)|round|int }} ms</div><div class="s">avg upstream {{ ((s.avg_upstream or 0) * 1000)|round|int }} ms</div></div>
+</div>
+
+<div class="grid g3">
+  <div class="card span-2">
+    <div class="card-h"><h2>Requests per hour</h2></div>
+    <div class="card-b">
+      <div class="chart-box"><canvas id="c-dash-series" role="img" aria-label="Requests per hour: humans, bots and blocked"></canvas></div>
+      <details class="mt-1"><summary class="muted">Table view</summary><div class="table-wrap mt-1" data-series-table="c-dash-series"></div></details>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>System</h2><a href="/system" class="btn sm ghost">Details</a></div>
+    <div class="card-b">
+      <div data-status class="status-list"><span class="muted">Checking…</span></div>
+      <hr>
+      <dl class="kv">
+        <dt>Hosts</dt><dd>{{ counts.hosts_enabled }} enabled of {{ counts.hosts }}</dd>
+        <dt>Port forwards</dt><dd>{{ counts.streams }}</dd>
+        <dt>Failed jobs (48h)</dt><dd>{% if counts.jobs_failed %}<span class="badge err">{{ counts.jobs_failed }}</span>{% else %}0{% endif %}</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+
+<div class="grid g3">
+  <div class="card">
+    <div class="card-h"><h2>Top hosts</h2></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Host</th><th class="num">Requests</th><th class="num">IPs</th></tr></thead>
+      <tbody>
+      {% for r in data.get('hosts', []) %}<tr><td class="truncate" title="{{ r.key }}"><a href="/traffic?host={{ r.key }}">{{ r.key }}</a></td><td class="num">{{ "{:,}".format(r.n) }}</td><td class="num">{{ r.ips }}</td></tr>
+      {% else %}<tr><td colspan="3" class="empty">No traffic yet</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Countries</h2><small class="muted">humans</small></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Country</th><th class="num">Requests</th><th class="num">IPs</th></tr></thead>
+      <tbody>
+      {% for r in data.get('countries', []) %}<tr><td class="truncate">{{ r.key|country(full=True) }}</td><td class="num">{{ "{:,}".format(r.n) }}</td><td class="num">{{ r.ips }}</td></tr>
+      {% else %}<tr><td colspan="3" class="empty">No data</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Why requests were blocked</h2></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Reason</th><th class="num">Requests</th></tr></thead>
+      <tbody>
+      {% for r in data.get('blocked', []) %}<tr><td class="truncate"><a href="/traffic?blocked={{ r.key }}">{{ r.key }}</a></td><td class="num">{{ "{:,}".format(r.n) }}</td></tr>
+      {% else %}<tr><td colspan="2" class="empty">Nothing blocked</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <div class="card-h"><h2>Recent blocks</h2><a class="btn sm ghost" href="/traffic?blocked_any=yes">All</a></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th class="hide-sm">When</th><th>Client</th><th>Request</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for r in data.get('recent_blocks', []) %}
+      <tr><td class="nowrap muted hide-sm">{{ r.ts|ago }}</td>
+        <td class="nowrap">{{ r.country|country }} <a href="/traffic/ip/{{ r.ip }}">{{ r.ip }}</a></td>
+        <td class="truncate" title="{{ r.host }}{{ r.path }}">{{ r.host }}{{ r.path }}</td>
+        <td class="nowrap"><span class="badge err">{{ r.blocked }}</span></td></tr>
+      {% else %}<tr><td colspan="4" class="empty">No blocks in the last 24 hours</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Certificates needing attention</h2><a class="btn sm ghost" href="/certs">All</a></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Certificate</th><th>Status</th><th>Expires</th></tr></thead>
+      <tbody>
+      {% for c in certs %}<tr><td class="truncate"><a href="/certs/{{ c.id }}">{{ c.name }}</a></td><td>{{ c.status }}</td><td class="nowrap">{{ c.not_after|ago }}</td></tr>
+      {% else %}<tr><td colspan="3" class="empty">All certificates are healthy</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+</div>
+<script type="application/json" id="dash-data">{{ chart|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/js/analytics.js?v={{ version }}"></script>
+{% endblock %}

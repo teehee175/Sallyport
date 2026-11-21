@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Apply & history" %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Apply &amp; history</h1><p>Validated with <code>nginx -t</code> and rolled back automatically if the reload fails.</p></div>
+  <div class="actions">{% if ctx.can('operator') %}<a class="btn" href="/config/legacy">Legacy files</a>{% endif %}</div>
+</div>
+<div class="card">
+  <div class="card-h"><h2 data-preview-heading>{% if pending %}Pending changes{% else %}Checking the live configuration…{% endif %}</h2>
+    <small class="muted">generation {{ generation }} · applied {{ applied }}</small></div>
+  <div class="card-b">
+    <div data-preview data-pending="{{ '1' if pending else '0' }}"><p class="muted">Rendering and validating…</p></div>
+    {% if ctx.can('operator') %}
+    <form method="post" action="/config/apply" class="inline-fields mt-2">
+      {{ F.csrf_field() }}
+      <div class="field w-100"><label>Change summary (for the history)</label><input name="summary" placeholder="e.g. add shop.example.com"></div>
+      <button class="btn primary" type="submit" data-apply-btn data-confirm="Apply this configuration to nginx now?">Apply now</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<div class="card">
+  <div class="card-h"><h2>History</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>#</th><th>When</th><th>By</th><th>Status</th><th>Summary</th><th></th></tr></thead>
+    <tbody>
+    {% for r in revisions %}
+      <tr><td>{{ r.id }}</td><td class="nowrap">{{ r.created_at|dt }}<br><small class="muted">{{ r.created_at|ago }}</small></td><td>{{ r.created_by }}</td>
+        <td>{{ F.status_badge(r.status) }}</td><td>{{ r.summary }}</td>
+        <td class="right"><a class="btn sm" href="/config/revisions/{{ r.id }}">View</a></td></tr>
+    {% else %}<tr><td colspan="6" class="empty">Nothing applied yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+</div>
+{% endblock %}

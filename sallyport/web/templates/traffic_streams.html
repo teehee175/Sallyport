@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% set title = "Stream sessions" %}
+{% block crumbs %}<a href="/traffic">Traffic</a> / Streams{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Stream sessions</h1><p>Port forwards and TLS passthrough</p></div></div>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+<form class="filters card card-b" method="get">
+  <div class="field"><label>IP / CIDR</label><input name="ip" value="{{ filters.get('ip', '') }}"></div>
+  <div class="field"><label>Route</label><input name="route" value="{{ filters.get('route', '') }}" placeholder="s1, h4, legacy"></div>
+  <button class="btn primary" type="submit">Filter</button>
+</form>
+<div class="card"><div class="table-wrap"><table class="table-compact">
+  <thead><tr><th>Ended</th><th>Client</th><th>Route</th><th>Port</th><th>Upstream</th><th class="num">In</th><th class="num">Out</th><th class="num">Duration</th><th class="num">Status</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td class="nowrap">{{ r.ts|dt('%m-%d %H:%M:%S') }}</td>
+      <td class="nowrap">{{ r.country|country }} <a href="/traffic/ip/{{ r.ip }}">{{ r.ip }}</a><br><small class="muted">{{ (r.as_org or '')|truncate(30) }}</small></td>
+      <td>{{ r.route }}{% if r.sni %}<br><small class="muted">{{ r.sni }}</small>{% endif %}</td>
+      <td>{{ r.protocol }}/{{ r.listen_port }}</td><td><small>{{ r.upstream_addr or '—' }}</small></td>
+      <td class="num">{{ r.bytes_in|bytes }}</td><td class="num">{{ r.bytes_out|bytes }}</td>
+      <td class="num">{{ '%.1f'|format(r.session_time or 0) }} s</td>
+      <td class="num"><span class="badge {{ 'ok' if r.status == 200 else 'err' }}">{{ r.status }}</span></td></tr>
+  {% else %}<tr><td colspan="9" class="empty">No sessions yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if next_before %}<div class="card-b right"><a class="btn" href="?before={{ next_before }}{% if filters.get('ip') %}&ip={{ filters.ip }}{% endif %}{% if filters.get('route') %}&route={{ filters.route }}{% endif %}">Older →</a></div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Cloudflare Tunnel" %}
+{% block content %}
+{% set mode = st.get('tunnel.mode') or 'off' %}
+{% set remote = st.get('tunnel.location') == 'remote' %}
+{% set peers = st.get('tunnel.remote_cidrs') or [] %}
+<div class="page-head">
+  <div><h1>Cloudflare Tunnel</h1>
+    <p>Publish hosts through Cloudflare without opening ports. cloudflared hands traffic to nginx, so bans, geo and
+      bot rules, and analytics still apply.</p></div>
+  {% if ctx.can('operator') and mode != 'off' %}
+  <div class="actions">
+    {% if mode == 'api' %}{{ F.post_button('/tunnel/sync', 'Sync routes & DNS', 'btn') }}{% endif %}
+    {% if not remote %}{{ F.post_button('/tunnel/restart', 'Restart cloudflared', 'btn') }}{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if error %}<div class="alert error">Agent unreachable: {{ error }}</div>{% endif %}
+{% if status.get('edge_reachable') == false %}
+<div class="alert warning"><strong>Outbound port 7844 to Cloudflare is blocked.</strong> cloudflared connects out to
+  Cloudflare on TCP and UDP 7844, and this network currently drops it. Allow outbound TCP+UDP 7844 on your router or
+  firewall (this server's own firewall already allows it). Nothing needs to be opened inbound.</div>
+{% endif %}
+
+<div class="grid g2">
+  <div class="card">
+    <div class="card-h"><h2>Status</h2></div>
+    <div class="card-b">
+      <dl class="kv">
+        <dt>Mode</dt><dd>{{ modes[mode] }}</dd>
+        {% if remote %}
+        <dt>cloudflared</dt><dd>On another machine</dd>
+        <dt>nginx listener</dt><dd><code>{{ service }}</code>
+          <div class="muted">{% if peers %}Only from {{ peers|join(', ') }}{% else %}Closed until connectors are listed{% endif %}</div></dd>
+        {% else %}
+        <dt>cloudflared</dt><dd>{% if status.get('installed') %}{{ status.installed }}{% else %}<span class="badge warn">not installed</span>
+          <div class="muted">Run <code>sudo ./install.sh --with-cloudflared</code></div>{% endif %}</dd>
+        <dt>Connection</dt><dd>
+          {% if status.get('ready') %}<span class="badge ok">connected</span> {{ status.connections }} edge connections
+          {% elif status.get('service') == 'active' %}<span class="badge warn">starting / not connected</span>
+          {% elif mode == 'off' %}<span class="muted">off</span>
+          {% else %}<span class="badge err">{{ status.get('service', 'unknown') }}</span>{% endif %}</dd>
+        {% endif %}
+        {% if status.get('cf_status') %}<dt>Cloudflare reports</dt><dd><span class="badge {{ 'ok' if status.cf_status == 'healthy' else 'warn' }}">{{ status.cf_status }}</span></dd>{% endif %}
+        {% if mode != 'off' %}<dt>Last tunnel request</dt><dd>{{ activity.get('last')|ago }}{% if activity.get('day') %} · {{ activity.day }} in 24h{% endif %}</dd>{% endif %}
+        <dt>Tunnel ID</dt><dd>{% if status.get('tunnel_id') %}<code>{{ status.tunnel_id }}</code>{% else %}—{% endif %}</dd>
+        {% set ls = status.get('last_sync') %}
+        {% if ls %}<dt>Last change</dt><dd>{{ ls.at[:16]|replace('T', ' ') }} UTC · {% if ls.ok %}<span class="badge ok">ok</span>{% else %}<span class="badge warn">see messages</span>{% endif %}</dd>{% endif %}
+      </dl>
+      {% if ls and ls.messages %}
+      <details class="mt-2" {{ 'open' if not ls.ok }}><summary class="muted">Messages</summary>
+        <pre class="out mt-1">{{ ls.messages|join('\n') }}</pre></details>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Hosts served through the tunnel</h2></div>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Public hostname</th><th>Host</th></tr></thead>
+      <tbody>
+      {% for r in rows %}<tr><td class="truncate"><code>{{ r.domain }}</code>{% if not r.host.enabled %} <span class="badge">host disabled</span>{% endif %}</td>
+        <td class="nowrap"><a href="/hosts/{{ r.host.id }}">{{ r.host.name }}</a></td></tr>
+      {% else %}<tr><td colspan="2" class="empty">None yet. Open a host and tick <em>Serve through Cloudflare Tunnel</em>.</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+</div>
+
+{% if mode != 'api' %}
+<div class="card">
+  <div class="card-h"><h2>Set up routes in the Cloudflare dashboard</h2></div>
+  <div class="card-b">
+    <ol class="steps">
+      <li>In <a href="https://one.dash.cloudflare.com/" rel="noopener" target="_blank">Cloudflare Zero Trust</a>, open
+        <strong>Networks → Tunnels</strong> (in the newer dashboard: <strong>Networking → Tunnels</strong>) and select
+        <strong>Create a tunnel</strong> → <strong>Cloudflared</strong>. Name it, for example <code>sallyport</code>.</li>
+      {% if remote %}
+      <li>On <strong>Install and run connectors</strong>, pick the other machine's operating system and run the command Cloudflare
+        shows on that machine. On Linux, once cloudflared is installed, that's <code>sudo cloudflared service install &lt;token&gt;</code>.
+        Sallyport doesn't need the token.</li>
+      {% else %}
+      <li>On <strong>Install and run connectors</strong>, copy the token: the long string after <code>--token</code> in any of
+        the install commands. Don't run the command; Sallyport runs cloudflared for you. Paste the token under
+        <a href="#setup">Setup</a> with mode <em>Dashboard-managed</em>.</li>
+      {% endif %}
+      <li>Open the tunnel's <strong>Routes</strong> tab and select <strong>Add route</strong> → <strong>Published application</strong>,
+        once for each hostname below. Use exactly these values:</li>
+    </ol>
+    <div class="table-wrap"><table class="table-compact">
+      <thead><tr><th>Subdomain</th><th>Domain</th><th>Path</th><th>Service URL</th></tr></thead>
+      <tbody>
+      {% for r in rows %}<tr><td><code>{{ r.sub or '(empty)' }}</code></td><td><code>{{ r.zone }}</code></td><td class="muted">empty</td>
+        <td><code>{{ r.service }}</code></td></tr>
+      {% else %}<tr><td colspan="4" class="empty">Mark hosts for the tunnel first; their routes appear here.</td></tr>{% endfor %}
+      </tbody></table></div>
+    {% if remote %}<p class="muted mt-2">Port 80 is already open on this server. A host that redirects HTTP to HTTPS uses
+      <code>{{ service }}</code> instead. Any firewall between the connector and this server has to allow the port shown.</p>{% endif %}
+    <ol class="steps" start="4">
+      <li>Leave <strong>Additional application settings</strong> at their defaults. The Host header must stay the public
+        hostname, because that's how nginx picks the host. HTTPS and certificates are handled at Cloudflare's edge.</li>
+      <li>For zones in the same Cloudflare account, the dashboard creates the DNS record when you save the route. If the
+        hostname already has an A record pointing at your public IP, Cloudflare asks to replace it. Replacing it moves that
+        hostname from your port-forward to the tunnel.</li>
+      <li>Check the route: <code>curl -I https://&lt;hostname&gt;</code> should return your site, and the request appears in
+        <a href="/traffic">Traffic logs</a> with the visitor's real IP.</li>
+    </ol>
+    <p class="muted mb-0">"Domain" is the Cloudflare zone; adjust the split if your zone is a subdomain. Wildcard hostnames
+      (<code>*.example.com</code>) also need a proxied <code>*</code> CNAME to <code>&lt;tunnel-id&gt;.cfargotunnel.com</code>.
+      Hostnames two levels deep (<code>a.b.example.com</code>) need an Advanced Certificate in Cloudflare.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if mode == 'api' and remote %}
+<div class="card">
+  <div class="card-h"><h2>Run the connector on the other machine</h2></div>
+  <div class="card-b">
+    <ol class="steps">
+      <li>On this server, print the tunnel token: <code>sudo sallyport-ctl tunnel-token</code></li>
+      <li>On the other machine, install cloudflared and run <code>sudo cloudflared service install &lt;token&gt;</code></li>
+    </ol>
+    <p class="muted mb-0">Sallyport keeps the routes and DNS in sync. Most hosts use port 80, and a host that redirects
+      HTTP to HTTPS uses <code>{{ service }}</code>. Any firewall between the connector and this server has to allow
+      those ports.</p>
+  </div>
+</div>
+{% endif %}
+
+{% if ctx.can('admin') %}
+<form method="post" action="/tunnel" class="card" id="setup">
+  {{ F.csrf_field() }}
+  <div class="card-h"><h2>Setup</h2></div>
+  <div class="card-b">
+    <div class="form-grid">
+      {{ F.select('mode', 'Mode', [('off', 'Off'), ('token', 'Dashboard-managed: you set routes in Cloudflare'),
+                                    ('api', 'Automatic: Sallyport manages the tunnel, routes and DNS')], mode) }}
+      {{ F.select('location', 'cloudflared runs on', [('local', 'This server'), ('remote', 'Another machine')], st.get('tunnel.location') or 'local') }}
+      <div class="full" data-show-when="location=remote">
+        {{ F.area('remote_cidrs', 'Connector addresses', peers, rows=2, placeholder='192.168.20.5',
+                  help='One IP or small subnet per line. Anything listed here can state any visitor IP, so keep it tight. In Kubernetes, list the node IPs (connections usually leave from the node).') }}
+      </div>
+      <div class="full" data-show-when="mode=token">
+        <div data-show-when="location=local">
+          {{ F.text('token', 'Tunnel token', '', type='password',
+                    help=('A token is stored; leave empty to keep it. ' if st.get('tunnel.token_sealed') else '') ~
+                         'It is sealed to the agent and can only be replaced, not read back.') }}
+        </div>
+      </div>
+      <div class="full" data-show-when="mode=api">
+        <div class="form-grid">
+          {% set popts = [] %}{% for p in providers %}{% set _ = popts.append((p.id, p.name)) %}{% endfor %}
+          {{ F.select('provider_id', 'Cloudflare credentials (DNS provider)', popts, st.get('tunnel.provider_id'), blank='Choose…',
+                      help='<a href="/dns/new">Add a Cloudflare DNS provider</a> whose API token has <strong>Account · Cloudflare Tunnel · Edit</strong>, <strong>Zone · DNS · Edit</strong> and <strong>Zone · Zone · Read</strong>.') }}
+          {{ F.text('account_id', 'Account ID', st.get('tunnel.account_id'), placeholder='32 hex characters',
+                    help='Shown on the account overview page in the Cloudflare dashboard.') }}
+          {{ F.text('name', 'Tunnel name', st.get('tunnel.name') or 'sallyport', help='Created if it doesn\'t exist; an existing remotely-managed tunnel with this name is reused.') }}
+          <div class="field"><span class="lbl">DNS</span>
+            {{ F.check('dns_replace', 'Replace existing DNS records for tunnel hosts', st.get('tunnel.dns_replace'),
+                       'Off: A/AAAA records (e.g. pointing at your public IP) are left alone and reported. On: they are swapped for a proxied CNAME to the tunnel.') }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="form-actions"><button class="btn primary" type="submit">Save &amp; connect</button></div>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

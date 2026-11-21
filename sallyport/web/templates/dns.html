@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set title = "DNS providers" %}
+{% block content %}
+<div class="page-head">
+  <div><h1>DNS providers</h1><p>Credentials for DNS-01 challenges. Once saved they can't be read back, only replaced.</p></div>
+  <div class="actions"><a class="btn primary" href="/dns/new">Add provider</a></div>
+</div>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Type</th><th>Credentials</th><th>Certificates</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for p in providers %}
+    <tr><td><a href="/dns/{{ p.id }}"><strong>{{ p.name }}</strong></a></td>
+      <td>{{ 'Cloudflare' if p.kind == 'cloudflare' else 'AWS Route 53' }}</td>
+      <td><small class="muted">{{ p.hint or 'sealed' }}</small></td>
+      <td>{{ usage.get(p.id, 0) }}</td><td>{{ p.updated_at|ago }}</td></tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No providers yet.</td></tr>
+  {% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

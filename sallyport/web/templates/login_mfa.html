@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Two-factor · Sallyport</title>
+  <link rel="stylesheet" href="/static/css/app.css?v={{ version }}">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="card login-card">
+    <div class="card-b">
+      <div class="brand"><div>Sallyport<small>two-factor authentication</small></div></div>
+      {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+      <form method="post" action="/login/mfa">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <div class="field"><label for="c">6-digit code from your authenticator app</label>
+          <input id="c" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,8}" autofocus required></div>
+        <div class="form-actions"><button class="btn primary" type="submit">Verify</button></div>
+      </form>
+      <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button class="btn ghost sm" type="submit">Cancel and sign out</button></form>
+    </div>
+  </div>
+</div>
+</body>
+</html>

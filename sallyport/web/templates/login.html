@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · Sallyport</title>
+  <link rel="stylesheet" href="/static/css/app.css?v={{ version }}">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="card login-card">
+    <div class="card-b">
+      <div class="brand"><div>Sallyport<small>edge proxy admin</small></div></div>
+      {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+      <form method="post" action="/login">
+        <input type="hidden" name="_csrf" value="{{ prelogin }}">
+        <div class="field"><label for="u">Username</label>
+          <input id="u" name="username" value="{{ username|default('') }}" autocomplete="username" autofocus required></div>
+        <div class="field mt-1"><label for="p">Password</label>
+          <input id="p" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="form-actions mt-2"><button class="btn primary" type="submit">Sign in</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+</body>
+</html>

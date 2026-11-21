@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "Hosts" %}
+{% block content %}
+<div class="page-head">
+  <h1>Hosts</h1>
+  <div class="actions">
+    {% if ctx.can('admin') %}<a class="btn" href="/config/legacy">Import legacy config</a>{% endif %}
+    {% if ctx.can('operator') %}<a class="btn primary" href="/hosts/new">New host</a>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Host</th><th>TLS</th><th>Paths</th><th>Protection</th><th></th></tr></thead>
+    <tbody>
+    {% for h in hosts %}
+      {% set extra = (h.domains or [])|reject('equalto', h.name)|list %}
+      <tr>
+        <td><a href="/hosts/{{ h.id }}"><strong>{{ h.name }}</strong></a>
+          {% if not h.enabled %}<span class="badge">disabled</span>{% endif %}
+          {% if h.maintenance and h.maintenance.get('enabled') %}<span class="badge warn">maintenance</span>{% endif %}
+          {% if h.tunnel %}<span class="badge info">tunnel</span>{% endif %}
+          {% if extra %}<div class="muted">{{ extra|join(', ') }}</div>{% endif %}</td>
+        <td>
+          {% if h.tls_mode == 'terminate' %}
+            {% if h.certificate %}<a href="/certs/{{ h.certificate.id }}">{{ h.certificate.name }}</a>
+              {% if h.certificate.status != 'valid' %}<span class="badge warn">{{ h.certificate.status }}</span>{% endif %}
+            {% else %}<span class="badge warn">self-signed fallback</span>{% endif %}
+          {% elif h.tls_mode == 'passthrough' %}Passthrough <span class="muted">(backend holds the certificate)</span>
+          {% else %}<span class="muted">HTTP only</span>{% endif %}
+        </td>
+        <td>
+          {% if h.tls_mode == 'passthrough' %}
+            {% set up = upstreams.get(h.passthrough_upstream_id) %}→ {{ up.name if up else '?' }}
+          {% else %}
+            {% for l in h.locations %}<div class="nowrap"><code>{{ l.path }}</code> →
+              {% if l.action == 'proxy' %}{% set up = upstreams.get(l.upstream_id) %}{{ up.name if up else '?' }}
+              {% elif l.action == 'redirect' %}redirect{% else %}{{ l.return_code }}{% endif %}
+              {% if not l.enabled %}<span class="muted">(off)</span>{% endif %}</div>
+            {% else %}<span class="muted">no paths</span>{% endfor %}
+          {% endif %}
+        </td>
+        <td class="muted">
+          {% set p = [] %}
+          {% if h.allow_cidrs %}{% set _ = p.append('IP allowlist') %}{% endif %}
+          {% if h.geo_mode == 'policy' and h.geo_policy %}{% set _ = p.append('geo: ' ~ h.geo_policy.name) %}{% endif %}
+          {% if h.bot_block_ai %}{% set _ = p.append('AI crawlers blocked') %}{% endif %}
+          {% if h.bot_block_tools %}{% set _ = p.append('scripts blocked') %}{% endif %}
+          {% if h.rate_limit_rps %}{% set _ = p.append(h.rate_limit_rps ~ ' req/s') %}{% endif %}
+          {% if not h.probe_shield %}{% set _ = p.append('probe shield off') %}{% endif %}
+          {% if h.block_multipart %}{% set _ = p.append('multipart rejected') %}{% endif %}
+          {{ p|join(' · ') or 'defaults' }}
+        </td>
+        <td class="right nowrap">
+          <a class="btn sm" href="/analytics?host={{ h.domains[0] if h.domains else '' }}">Stats</a>
+          {% if ctx.can('operator') %}
+          {{ F.post_button('/hosts/' ~ h.id ~ '/toggle', 'Disable' if h.enabled else 'Enable', 'btn sm',
+                           ('Disable ' ~ h.name ~ '? It stops being served after the next apply.') if h.enabled else '') }}
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">No hosts yet. <a href="/hosts/new">Create one</a> or
+        <a href="/config/legacy">import existing nginx sites</a>.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

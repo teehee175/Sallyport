@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New geo policy" if new else p.name %}
+{% block crumbs %}<a href="/security#geo">Security</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head"><div><h1>{{ title }}</h1></div>
+  {% if not new and not ro %}<div class="actions">{{ F.post_button('/security/geo/' ~ p.id ~ '/delete', 'Delete', 'btn danger', 'Delete this policy? Hosts using it fall back to the default.') }}</div>{% endif %}</div>
+{{ F.error_box(error) }}
+<form method="post" action="{{ '/security/geo/new' if new else '/security/geo/' ~ p.id }}">
+{{ F.csrf_field() }}
+<fieldset {{ 'disabled' if ro }}><legend>Policy</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Name', p.name, required=True, placeholder='block-high-risk') }}
+    {{ F.select('mode', 'Mode', [('block', 'Block the listed countries'), ('allow', 'Allow ONLY the listed countries')], p.mode) }}
+    {{ F.text('countries', 'Countries (ISO codes)', (p.countries or [])|join(' '), cls='full', placeholder='CN RU KP IR', help='Two-letter ISO 3166 codes separated by spaces, e.g. <code>AU NZ</code>. In allow mode, everything else (including unknown addresses) is blocked, except private/LAN ranges and — unless IPv6 geo is enabled in Settings — IPv6 clients.') }}
+    {{ F.select('action', 'Blocked clients get', [('403', '403 Forbidden'), ('444', 'Connection closed (444)')], p.action) }}
+    {{ F.area('notes', 'Notes', p.notes or '', rows=2) }}
+  </div>
+</fieldset>
+{% if not ro %}<div class="form-actions"><a class="btn" href="/security#geo">Cancel</a><button class="btn primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% endblock %}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}{{ title|default('Sallyport') }}{% endblock %} · Sallyport</title>
+  <link rel="stylesheet" href="/static/css/app.css?v={{ version }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230891b2'/%3E%3C/svg%3E">
+</head>
+<body>
+{% from "_icons.html" import icon %}
+{% macro navlink(href, label, ico, prefix=None) -%}
+  <a href="{{ href }}" class="{{ 'active' if (path == href or (prefix and path.startswith(prefix))) else '' }}">{{ icon(ico) }}{{ label }}</a>
+{%- endmacro %}
+{% set crumbs_html = self.crumbs() %}
+<div class="layout">
+  <aside class="side" id="side">
+    <div class="side-head">
+      <div class="brand">Sallyport</div>
+      <button class="nav-toggle" type="button" data-nav-toggle aria-controls="side" aria-expanded="false" aria-label="Menu">{{ icon('menu') }}</button>
+    </div>
+    <nav class="nav">
+      {{ navlink('/', 'Dashboard', 'dashboard') }}
+      {{ navlink('/analytics', 'Analytics', 'analytics') }}
+      {{ navlink('/traffic', 'Traffic logs', 'traffic', '/traffic') }}
+      <div class="nav-group">Routing</div>
+      {{ navlink('/hosts', 'Hosts', 'hosts', '/hosts') }}
+      {{ navlink('/upstreams', 'Upstreams', 'upstreams', '/upstreams') }}
+      {{ navlink('/streams', 'Port forwards', 'streams', '/streams') }}
+      {{ navlink('/certs', 'Certificates', 'certs', '/certs') }}
+      {{ navlink('/tunnel', 'Cloudflare Tunnel', 'tunnel', '/tunnel') }}
+      {{ navlink('/security', 'Security', 'security', '/security') }}
+      <div class="nav-group">System</div>
+      {{ navlink('/config', 'Apply & history', 'apply', '/config') }}
+      {% if ctx.can('operator') %}{{ navlink('/system', 'Status', 'status') }}{% endif %}
+      {% if ctx.can('admin') %}
+      {{ navlink('/dns', 'DNS providers', 'dns', '/dns') }}
+      {{ navlink('/users', 'Users', 'users') }}
+      {{ navlink('/settings', 'Settings', 'settings') }}
+      {{ navlink('/audit', 'Audit log', 'audit') }}
+      {% endif %}
+    </nav>
+    <div class="side-foot">
+      <div class="row"><a href="/account">{{ user.username }}</a><span>{{ user.role }}</span></div>
+      <div class="row mt-1">
+        <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{ csrf }}"><button type="submit">Sign out</button></form>
+        <span>v{{ version }}</span>
+      </div>
+    </div>
+  </aside>
+  <div class="main">
+    {% if crumbs_html.strip() or pending %}
+    <header class="topbar">
+      <div class="crumbs">{{ crumbs_html }}</div>
+      <div class="actions">
+        {% if pending %}<a class="pending-btn" href="/config">Pending changes · review &amp; apply</a>{% endif %}
+      </div>
+    </header>
+    {% endif %}
+    <main class="content">
+      {% for f in flashes %}<div class="alert {{ f.kind }}">{{ f.msg }}</div>{% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script src="/static/js/app.js?v={{ version }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
+{#- Defined here only so pages can override it; rendered via self.crumbs() above. -#}
+{% if false %}{% block crumbs %}{% endblock %}{% endif %}

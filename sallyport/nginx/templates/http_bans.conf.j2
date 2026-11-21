@@ -1,0 +1,8 @@
+# Sallyport: banned addresses ({{ bans|length }} entries)
+
+geo $sp_banned {
+    default 0;
+{% for b in bans %}
+    {{ b }} 1;
+{% endfor %}
+}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set title = "Audit log" %}
+{% block content %}
+<div class="page-head"><h1>Audit log</h1></div>
+<form class="filters card card-b" method="get">
+  <div class="field"><label>User</label><input name="user" value="{{ who }}"></div>
+  <div class="field"><label>Action starts with</label><input name="action" value="{{ action }}" placeholder="login, host., ban."></div>
+  <button class="btn primary" type="submit">Filter</button>
+</form>
+<div class="card"><div class="table-wrap"><table class="table-compact">
+  <thead><tr><th>When</th><th>User</th><th>IP</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td class="nowrap">{{ r.ts|dt('%Y-%m-%d %H:%M:%S') }}</td><td>{{ r.username or '—' }}</td><td>{{ r.ip or '' }}</td>
+      <td><span class="badge {{ 'err' if 'fail' in r.action or 'lock' in r.action else 'warn' if r.action.startswith('ban') else '' }}">{{ r.action }}</span></td>
+      <td>{{ r.target or '' }}</td><td class="ua">{{ r.detail|tojson if r.detail else '' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No entries.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if rows|length == 200 %}<div class="card-b right"><a class="btn" href="?before={{ rows[-1].id }}&user={{ who }}&action={{ action }}">Older →</a></div>{% endif %}
+</div>
+{% endblock %}

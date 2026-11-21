@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set title = "Analytics" %}
+{% block content %}
+<div class="page-head">
+  <h1>Analytics</h1>
+  <form id="analytics-filter" class="actions">
+    <select name="host" aria-label="Host"><option value="">All hosts</option>{% for h in hosts %}<option {{ 'selected' if host == h }}>{{ h }}</option>{% endfor %}</select>
+    <select name="range" aria-label="Time range">{% for r in ranges %}<option value="{{ r }}" {{ 'selected' if range == r }}>Last {{ r }}</option>{% endfor %}</select>
+  </form>
+</div>
+<div data-analytics>
+  <div class="kpis">
+    <div class="kpi"><div class="k">Requests</div><div class="v" id="k-requests">…</div><div class="s" id="k-bytes"></div></div>
+    <div class="kpi"><div class="k">Human visitors</div><div class="v" id="k-visitors">…</div><div class="s" id="k-ips"></div></div>
+    <div class="kpi"><div class="k">Bot share</div><div class="v" id="k-bots">…</div></div>
+    <div class="kpi"><div class="k">Blocked</div><div class="v" id="k-blocked">…</div></div>
+    <div class="kpi"><div class="k">5xx rate</div><div class="v" id="k-errors">…</div></div>
+    <div class="kpi"><div class="k">p95 response</div><div class="v" id="k-p95">…</div></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h2>Requests over time</h2></div>
+    <div class="card-b">
+      <div class="chart-box"><canvas id="c-series" role="img" aria-label="Requests over time: humans, bots and blocked"></canvas></div>
+      <details class="mt-1"><summary class="muted">Table view</summary><div class="table-wrap mt-1" data-series-table="c-series"></div></details>
+    </div>
+  </div>
+  <div class="grid g3">
+    <div class="card"><div class="card-h"><h2>Status codes</h2></div><div id="t-status"></div></div>
+    <div class="card"><div class="card-h"><h2>Why requests were blocked</h2></div><div id="t-blocked"></div></div>
+    <div class="card"><div class="card-h"><h2>Bot categories</h2></div><div id="t-botcats"></div></div>
+    <div class="card"><div class="card-h"><h2>Devices</h2><small class="muted">humans</small></div><div id="t-devices"></div></div>
+    <div class="card"><div class="card-h"><h2>Browsers</h2><small class="muted">humans</small></div><div id="t-browsers"></div></div>
+    <div class="card"><div class="card-h"><h2>Operating systems</h2><small class="muted">humans</small></div><div id="t-os"></div></div>
+  </div>
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h2>Countries</h2></div><div id="t-countries"></div></div>
+    <div class="card"><div class="card-h"><h2>Cities</h2><small class="muted">humans</small></div><div id="t-cities"></div></div>
+    <div class="card"><div class="card-h"><h2>Top pages</h2><small class="muted">humans</small></div><div id="t-paths"></div></div>
+    <div class="card"><div class="card-h"><h2>Referrers</h2><small class="muted">humans</small></div><div id="t-referrers"></div></div>
+    <div class="card"><div class="card-h"><h2>Hosts</h2></div><div id="t-hosts"></div></div>
+    <div class="card"><div class="card-h"><h2>Networks</h2></div><div id="t-asns"></div></div>
+    <div class="card"><div class="card-h"><h2>Bots &amp; crawlers</h2></div><div id="t-bots"></div></div>
+    <div class="card"><div class="card-h"><h2>Languages</h2><small class="muted">humans</small></div><div id="t-langs"></div></div>
+    <div class="card"><div class="card-h"><h2>Entry point</h2><small class="muted">configured hosts</small></div><div id="t-entry"></div></div>
+    <div class="card"><div class="card-h"><h2>TLS versions</h2></div><div id="t-tls"></div></div>
+    <div class="card span-all"><div class="card-h"><h2>Top clients</h2></div><div id="t-ips"></div></div>
+    <div class="card span-all"><div class="card-h"><h2>Response time by host</h2><small class="muted">proxied requests</small></div><div id="t-latency"></div></div>
+  </div>
+</div>
+<p class="footer-note">Admin panel requests are excluded. {{ geo_attribution|safe }}.</p>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/js/analytics.js?v={{ version }}"></script>
+{% endblock %}

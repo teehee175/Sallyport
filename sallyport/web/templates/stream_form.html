@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New port forward" if new else st.name %}
+{% block crumbs %}<a href="/streams">Port forwards</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+<div class="page-head"><div><h1>{{ title }}</h1></div>
+  {% if not new and ctx.can('operator') %}<div class="actions">{{ F.post_button('/streams/' ~ st.id ~ '/delete', 'Delete', 'btn danger', 'Delete this port forward? The firewall port will be closed on apply.') }}</div>{% endif %}
+</div>
+{{ F.error_box(error) }}
+<form method="post" action="{{ '/streams/new' if new else '/streams/' ~ st.id }}">
+{{ F.csrf_field() }}
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Listener</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Name', st.name, required=True, placeholder='game-server') }}
+    {{ F.select('protocol', 'Protocol', [('tcp', 'TCP'), ('udp', 'UDP'), ('both', 'TCP + UDP')], st.protocol) }}
+    {{ F.text('listen_port', 'Public port', st.listen_port or '', type='number', required=True) }}
+    {{ F.text('listen_address', 'Listen address', st.listen_address, placeholder='all addresses') }}
+    {% set opts = [] %}{% for u in upstreams %}{% set _ = opts.append((u.id, u.name)) %}{% endfor %}
+    {{ F.select('upstream_id', 'Forward to upstream', opts, st.upstream_id, blank='— choose —', help='The upstream servers\' ports are used as destination ports. <a href="/upstreams/new">New upstream</a>') }}
+    <div class="field"><span class="lbl">Options</span>
+      {{ F.check('enabled', 'Enabled', st.enabled) }}
+      {{ F.check('open_firewall', 'Open this port in firewalld', st.open_firewall) }}
+      {{ F.check('proxy_protocol', 'Send PROXY protocol to the backend', st.proxy_protocol, 'Lets the backend see real client IPs, if it supports it.') }}
+    </div>
+    {{ F.text('proxy_timeout', 'Idle timeout (seconds)', st.proxy_timeout, type='number') }}
+    {{ F.text('connect_timeout', 'Connect timeout (seconds)', st.connect_timeout, type='number') }}
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Restrictions</legend>
+  <div class="form-grid">
+    {{ F.area('allow_cidrs', 'Only allow these IPs/subnets', st.allow_cidrs, rows=3, help='Empty = everyone (bans still apply).') }}
+    {% set pol = [] %}{% for p in policies %}{% set _ = pol.append((p.id, p.name ~ ' (' ~ p.mode ~ ')')) %}{% endfor %}
+    {{ F.select('geo_policy_id', 'Geo policy', pol, st.geo_policy_id, blank='— none —') }}
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}><legend>Notes</legend>{{ F.area('notes', '', st.notes or '', rows=2) }}</fieldset>
+{% if not ro %}<div class="form-actions"><a class="btn" href="/streams">Cancel</a><button class="btn primary" type="submit">Save</button></div>{% endif %}
+</form>
+{% endblock %}

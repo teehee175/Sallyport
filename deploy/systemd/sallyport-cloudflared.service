@@ -1,0 +1,42 @@
+[Unit]
+Description=Sallyport Cloudflare Tunnel connector (cloudflared)
+Documentation=file:///usr/local/lib/sallyport/README.md
+After=network-online.target nginx.service
+Wants=network-online.target
+# Managed by the Sallyport agent: enabled once a tunnel is configured on the Tunnel page.
+ConditionPathExists=/etc/sallyport/cloudflared/token
+
+[Service]
+Type=notify
+# Throwaway unprivileged user; LoadCredential hands over the root-only token, never via env or argv.
+DynamicUser=yes
+LoadCredential=token:/etc/sallyport/cloudflared/token
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --metrics 127.0.0.1:20241 run --token-file %d/token
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=60
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+InaccessiblePaths=-/etc/sallyport/keys -/var/lib/sallyport -/etc/sallyport/letsencrypt -/etc/sallyport/ssl
+
+[Install]
+WantedBy=multi-user.target

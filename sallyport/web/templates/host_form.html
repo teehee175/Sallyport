@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% import "_forms.html" as F with context %}
+{% set title = "New host" if new else h.name %}
+{% block crumbs %}<a href="/hosts">Hosts</a> / {{ title }}{% endblock %}
+{% block content %}
+{% set ro = not ctx.can('operator') %}
+{% set m = h.maintenance or {} %}
+<div class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if not new %}<p>
+      {% if not h.enabled %}<span class="badge">disabled</span>{% endif %}
+      {% if m.get('enabled') %}<span class="badge warn">maintenance gate on</span>{% endif %}
+      {{ {'terminate': 'TLS terminated here', 'passthrough': 'TLS passthrough', 'none': 'HTTP only'}[h.tls_mode] }}{% if h.tls_mode == 'terminate' %} · {{ h.certificate.name if h.certificate else 'self-signed fallback' }}{% endif %}
+    </p>{% endif %}
+  </div>
+  {% if not new %}
+  <div class="actions">
+    <a class="btn" href="/analytics?host={{ (h.domains or [''])[0] }}">Stats</a>
+    <a class="btn" href="/traffic?host={{ (h.domains or [''])[0] }}">Logs</a>
+    {% if ctx.can('operator') %}{{ F.post_button('/hosts/' ~ h.id ~ '/delete', 'Delete', 'btn danger', 'Delete ' ~ h.name ~ ' and all its paths?') }}{% endif %}
+  </div>
+  {% endif %}
+</div>
+{{ F.error_box(error) }}
+
+{% if not new and h.tls_mode != 'passthrough' %}
+<div class="card">
+  <div class="card-h"><h2>Paths</h2>
+    {% if ctx.can('operator') %}<a class="btn sm primary" href="/hosts/{{ h.id }}/locations/new">Add path</a>{% endif %}</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Match</th><th>Goes to</th><th>Options</th><th class="num">Order</th><th></th></tr></thead>
+    <tbody>
+    {% for l in h.locations %}
+      <tr>
+        <td class="nowrap"><a href="/locations/{{ l.id }}"><code>{{ {'prefix': '', 'exact': '= ', 'regex': '~ ', 'iregex': '~* '}[l.match_type] }}{{ l.path }}</code></a>
+          {% if not l.enabled %}<span class="badge">off</span>{% endif %}</td>
+        <td>{% if l.action == 'proxy' %}<a href="/upstreams/{{ l.upstream_id }}">{{ l.upstream.name if l.upstream else '?' }}</a>
+              {% if l.path_mode == 'strip' %}<span class="muted">· prefix stripped</span>{% elif l.path_mode == 'replace' %}<span class="muted">· as {{ l.upstream_path }}</span>{% endif %}
+            {% elif l.action == 'redirect' %}{{ l.redirect_code }} redirect to <code>{{ l.redirect_url }}</code>
+            {% else %}fixed {{ l.return_code }} response{% endif %}</td>
+        <td class="muted">
+          {% set o = [] %}
+          {% if l.maintenance_bypass %}{% set _ = o.append('bypasses maintenance gate') %}{% endif %}
+          {% if l.allow_cidrs %}{% set _ = o.append('IP allowlist') %}{% endif %}
+          {% if l.upstream_host %}{% set _ = o.append('sends Host ' ~ l.upstream_host) %}{% elif not l.preserve_host %}{% set _ = o.append('rewrites Host') %}{% endif %}
+          {% if not l.buffering %}{% set _ = o.append('unbuffered') %}{% endif %}
+          {% if not l.websocket %}{% set _ = o.append('no WebSocket') %}{% endif %}
+          {{ o|join(' · ') }}
+        </td>
+        <td class="num">{{ l.sort_order }}</td>
+        <td class="right nowrap"><a class="btn sm" href="/locations/{{ l.id }}">Edit</a>
+          {% if ctx.can('operator') %}{{ F.post_button('/locations/' ~ l.id ~ '/delete', 'Delete', 'btn sm danger', 'Remove ' ~ l.path ~ '?') }}{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">No paths: requests to this host return 404. Add <code>/</code> to route everything.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="tabs mt-3">
+  <a href="#general">General</a><a href="#protection">Protection</a><a href="#headers">Headers &amp; limits</a><a href="#maintenance">Maintenance gate</a>
+</div>
+<form method="post" action="{{ '/hosts/new' if new else '/hosts/' ~ h.id }}">
+{{ F.csrf_field() }}
+<section data-tab="general">
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Domains</legend>
+  <div class="form-grid">
+    {{ F.text('name', 'Display name', h.name, required=True, placeholder='Main app') }}
+    <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('enabled', 'Enabled', h.enabled if not new else True) }}</div>
+    {{ F.area('domains', 'Domains, one per line', h.domains, rows=3, cls='full',
+              help='Wildcards like <code>*.example.com</code> are allowed. Many domains can share one host.') }}
+  </div>
+</fieldset>
+
+<fieldset {{ 'disabled' if ro }}>
+  <legend>TLS</legend>
+  <div class="form-grid">
+    {{ F.select('tls_mode', 'Mode', [('terminate', 'Terminate TLS here'),
+                                    ('passthrough', 'Pass through to the backend'),
+                                    ('none', 'Plain HTTP only')], h.tls_mode or 'terminate') }}
+    <div class="field" data-show-when="tls_mode=terminate|passthrough">
+      <span class="lbl">HTTP</span>
+      {{ F.check('force_https', 'Redirect http:// to https://', h.force_https if not new else True) }}
+      <div data-show-when="tls_mode=terminate">{{ F.check('hsts', 'Send HSTS', h.hsts if not new else True) }}</div>
+    </div>
+    <div class="full" data-show-when="tls_mode=terminate">
+      <div class="form-grid">
+        <div class="field">
+          <label for="f-certificate_id">Certificate</label>
+          {% set cur = fv('certificate_id', h.certificate_id) %}
+          <select id="f-certificate_id" name="certificate_id">
+            <option value="">None (self-signed fallback)</option>
+            {% for c in certs %}<option value="{{ c.id }}" {{ 'selected' if cur|string == c.id|string }}>{{ c.name }} · {{ c.status }}</option>{% endfor %}
+          </select>
+        </div>
+        {{ F.select('cert_mode', 'Or issue a new one for these domains', [
+              ('', 'No'),
+              ('new_dns', "Let's Encrypt, DNS-01"),
+              ('new_http', "Let's Encrypt, HTTP-01"),
+              ('new_self', 'Self-signed')], '') }}
+        <div data-show-when="cert_mode=new_dns">
+          {% set prov_opts = [] %}{% for p in providers %}{% set _ = prov_opts.append((p.id, p.name ~ ' (' ~ p.kind ~ ')')) %}{% endfor %}
+          {{ F.select('dns_provider_id', 'DNS provider', prov_opts, '', blank='Choose…',
+                      help=('<a href="/dns">Manage DNS providers</a>' if ctx.can('admin') else '')) }}
+        </div>
+      </div>
+    </div>
+    <div class="full" data-show-when="tls_mode=terminate|none">
+      {{ F.check('tunnel', 'Serve through Cloudflare Tunnel', h.tunnel,
+                 'Reachable via the <a href="/tunnel">Cloudflare Tunnel</a>, with the same paths and protections.') }}
+      <div data-show-when="tunnel=on">{{ F.check('tunnel_only', 'Refuse direct connections', h.tunnel_only if not new else True,
+                 'Drops anything that did not come through the tunnel, including requests sent to your public IP to get around Cloudflare. Untick if this host must also work on its port-forward or from the LAN.') }}</div>
+    </div>
+    <div class="full" data-show-when="tls_mode=passthrough">
+      <p class="muted">TLS goes straight to the backend, so path routing, headers and HTTP logging don't apply.
+        Needs <a href="/settings#edge">TLS passthrough</a> enabled.</p>
+      <div class="form-grid">
+        {% set up_opts = [] %}{% for u in upstreams %}{% set _ = up_opts.append((u.id, u.name)) %}{% endfor %}
+        {{ F.select('passthrough_upstream_id', 'Backend (its TLS port)', up_opts, h.passthrough_upstream_id, blank='Choose…') }}
+        <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('passthrough_proxy_protocol', 'Send PROXY protocol', h.passthrough_proxy_protocol, 'Only if the backend expects it.') }}</div>
+      </div>
+    </div>
+  </div>
+</fieldset>
+
+{% if new %}
+<fieldset data-show-when="tls_mode=terminate|none">
+  <legend>Default route ( / )</legend>
+  <div class="form-grid">
+    {{ F.select('up_mode', 'Send / to', [('existing', 'An existing upstream'), ('new', 'A new upstream'), ('none', 'Nothing yet')], 'new' if not upstreams else 'existing') }}
+    <div data-show-when="up_mode=existing">
+      {% set up_opts2 = [] %}{% for u in upstreams %}{% set _ = up_opts2.append((u.id, u.name ~ ' (' ~ u.protocol ~ ')')) %}{% endfor %}
+      {{ F.select('upstream_id', 'Upstream', up_opts2, '', blank='Choose…') }}
+    </div>
+    <div data-show-when="up_mode=new" class="full">
+      <div class="form-grid">
+        {{ F.text('new_up_targets', 'Backend address(es)', '', placeholder='192.168.20.11:80, 192.168.20.12:80', help='host:port, comma separated.') }}
+        {{ F.select('new_up_proto', 'Backend protocol', [('http', 'HTTP'), ('https', 'HTTPS')], 'http') }}
+      </div>
+    </div>
+    <div data-show-when="up_mode=existing|new">
+      {{ F.text('upstream_host', 'Hostname the backend expects', '', placeholder='app.lan.example.org', help='Optional. Use when the backend only answers to a different name than this host.') }}
+    </div>
+  </div>
+</fieldset>
+{% endif %}
+<fieldset {{ 'disabled' if ro }}><legend>Notes</legend>{{ F.area('notes', '', h.notes or '', rows=2) }}</fieldset>
+</section>
+
+<section data-tab="protection" hidden>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Access</legend>
+  <div class="form-grid">
+    {{ F.area('allow_cidrs', 'Allow only these IPs / subnets', h.allow_cidrs, rows=3, help='Empty allows everyone. One per line.') }}
+    {{ F.area('deny_cidrs', 'Always deny', h.deny_cidrs, rows=3, help='Bans from Security apply to every host already.') }}
+    {{ F.select('geo_mode', 'Geo blocking', [('inherit', 'Default policy'), ('policy', 'Specific policy'), ('off', 'Off')], h.geo_mode or 'inherit') }}
+    <div data-show-when="geo_mode=policy">
+      {% set pol_opts = [] %}{% for p in policies %}{% set _ = pol_opts.append((p.id, p.name ~ ' (' ~ p.mode ~ ': ' ~ (p.countries or [])|join(' ') ~ ')')) %}{% endfor %}
+      {{ F.select('geo_policy_id', 'Policy', pol_opts, h.geo_policy_id, blank='Choose…', help='<a href="/security#geo">Manage policies</a>') }}
+    </div>
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Bots</legend>
+  <div class="grid g2">
+    {{ F.check('bot_block_scanners', 'Block vulnerability scanners', h.bot_block_scanners, 'zgrab, nuclei, sqlmap, masscan…') }}
+    {{ F.check('probe_shield', 'Probe shield', h.probe_shield, 'Drops requests for /wp-login.php, /wp-admin, /phpmyadmin… On a WordPress site, add those paths below with your own IPs. The global exploit shield still covers /.env, /.git and known exploits.') }}
+    {{ F.check('block_multipart', 'Reject multipart uploads', h.block_multipart, 'Answers 415 to multipart form posts, the kind PHP2Shell uses. For sites that never take uploads: it breaks file uploads and WordPress media.') }}
+    {{ F.check('bot_block_ai', 'Block AI crawlers', h.bot_block_ai, 'GPTBot, ClaudeBot, CCBot, Bytespider…') }}
+    {{ F.check('bot_block_tools', 'Block scripted clients', h.bot_block_tools, 'curl, python, Go, headless browsers. Breaks API clients.') }}
+    {{ F.check('bot_block_empty_ua', 'Block requests without a User-Agent', h.bot_block_empty_ua) }}
+  </div>
+</fieldset>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Rate limit</legend>
+  <div class="form-grid">
+    {{ F.text('rate_limit_rps', 'Requests per second, per IP', h.rate_limit_rps or '', type='number', help='Empty is unlimited. Excess requests get 429.') }}
+    {{ F.text('rate_limit_burst', 'Burst', h.rate_limit_burst if h.rate_limit_burst is not none else 50, type='number') }}
+  </div>
+</fieldset>
+</section>
+
+<section data-tab="headers" hidden>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Headers &amp; limits</legend>
+  <div class="form-grid">
+    <div class="field">{{ F.check('security_headers', 'Add security headers', h.security_headers if not new else True, 'nosniff, Referrer-Policy, X-Frame-Options: SAMEORIGIN.') }}</div>
+    {{ F.text('client_max_body_size', 'Max upload size', h.client_max_body_size or '', placeholder='100m') }}
+    {{ F.area('response_headers', 'Extra response headers', h.response_headers, rows=3, cls='full', placeholder='Cache-Control: no-store',
+              help='One <code>Name: value</code> per line. A value of <code>-</code> removes a default header.') }}
+  </div>
+</fieldset>
+</section>
+
+<section data-tab="maintenance" hidden>
+<fieldset {{ 'disabled' if ro }}>
+  <legend>Maintenance gate</legend>
+  {{ F.check('m_enabled', 'Show a maintenance page to visitors without the unlock cookie', m.get('enabled')) }}
+  <div data-show-when="m_enabled=on" class="mt-1">
+    <div class="form-grid">
+      {{ F.text('m_unlock_path', 'Unlock path', m.get('unlock_path', '/__unlock'), help='Visitors unlock with <code>path?key=access-key</code>. Paths that bypass the gate stay reachable.') }}
+      {{ F.text('m_key', 'Access key', m.get('key', '') if ctx.can('admin') else '', type='text' if ctx.can('admin') else 'password', help='Empty keeps the current key. URL-safe characters only.') }}
+      {{ F.text('m_cookie_name', 'Cookie name', m.get('cookie_name', 'sp_unlock')) }}
+      {{ F.text('m_cookie_value', 'Cookie value', m.get('cookie_value', ''), help='Change it to sign everyone out.') }}
+      {{ F.text('m_cookie_domain', 'Cookie domain', m.get('cookie_domain') or '', placeholder='.example.com', help='Optional; shares the unlock across subdomains.') }}
+      {{ F.select('m_status', 'Page status code', [('503', '503 (recommended)'), ('200', '200')], m.get('status', 503)) }}
+      {{ F.text('m_cookie_max_age', 'Cookie lifetime (seconds)', m.get('cookie_max_age', 604800), type='number') }}
+      {{ F.area('m_html', 'Page HTML', m.get('html', ''), rows=10, cls='full', placeholder='<!doctype html><title>Back soon</title>…') }}
+    </div>
+  </div>
+</fieldset>
+</section>
+
+{% if not ro %}
+<div class="form-actions sticky">
+  <a class="btn" href="/hosts">Cancel</a>
+  <button class="btn primary" type="submit">{{ 'Create host' if new else 'Save' }}</button>
+</div>
+{% endif %}
+</form>
+{% endblock %}

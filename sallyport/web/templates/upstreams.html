@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set title = "Upstreams" %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Upstreams</h1><p>Backend pools, shared by hosts, paths and port forwards.</p></div>
+  {% if ctx.can('operator') %}<div class="actions"><a class="btn primary" href="/upstreams/new">New upstream</a></div>{% endif %}
+</div>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Protocol</th><th>Servers</th><th>Balancing</th><th>Used by</th></tr></thead>
+  <tbody>
+  {% for u in upstreams %}
+    {% set use = used[u.id] %}
+    <tr>
+      <td><a href="/upstreams/{{ u.id }}"><strong>{{ u.name }}</strong></a>{% if u.notes %}<br><small class="muted">{{ u.notes|truncate(80) }}</small>{% endif %}</td>
+      <td><span class="badge {{ 'info' if u.protocol == 'https' else '' }}">{{ u.protocol }}</span>
+        {% if u.protocol == 'https' %}<br><small class="muted">{{ 'verify cert' if u.tls_verify else 'no verify' }}</small>{% endif %}</td>
+      <td>{% for srv in u.servers %}<div><code>{{ srv.address }}:{{ srv.port }}</code>
+        {% if srv.backup %}<span class="badge">backup</span>{% endif %}{% if srv.down %}<span class="badge err">down</span>{% endif %}
+        {% if srv.weight != 1 %}<small class="muted">w={{ srv.weight }}</small>{% endif %}</div>{% endfor %}</td>
+      <td>{{ u.lb_method.replace('_', ' ') }}</td>
+      <td>
+        {% for l in use.locations %}<div><small><a href="/hosts/{{ l.host_id }}">{{ l.host.name }}</a> <code>{{ l.path }}</code></small></div>{% endfor %}
+        {% for h in use.passthrough %}<div><small><a href="/hosts/{{ h.id }}">{{ h.name }}</a> (passthrough)</small></div>{% endfor %}
+        {% for s in use.streams %}<div><small><a href="/streams/{{ s.id }}">{{ s.name }}</a> ({{ s.protocol }}/{{ s.listen_port }})</small></div>{% endfor %}
+        {% if not use.total %}<small class="muted">unused</small>{% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No upstreams yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

@@ -1,0 +1,41 @@
+[Unit]
+Description=Sallyport admin panel (unprivileged)
+After=network-online.target postgresql-17.service sallyport-agent.service
+Wants=sallyport-agent.service
+
+[Service]
+Type=simple
+User=sallyport
+Group=sallyport
+SupplementaryGroups=sallyport-rpc
+EnvironmentFile=/etc/sallyport/web.env
+ExecStart=/usr/local/lib/sallyport/venv/bin/python -m sallyport.web
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# The panel needs no filesystem writes at all.
+InaccessiblePaths=-/etc/sallyport/keys/agent.key -/var/lib/sallyport/credentials -/etc/sallyport/letsencrypt -/etc/sallyport/cloudflared
+
+[Install]
+WantedBy=multi-user.target
