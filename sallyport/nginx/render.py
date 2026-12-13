@@ -8,6 +8,8 @@ re-validated here and every emitted string is quoted.
 """
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 import ipaddress
 from dataclasses import dataclass, field
@@ -172,7 +174,17 @@ class Renderer:
         except v.ValidationError as exc:
             self.warn(f"Exploit shield: {exc}; custom patterns skipped")
             extra = []
-        entries = exploits.nginx_entries(self.s.get("security.exploit_disabled") or [], extra)
+        feed = []
+        for e in self.s.get("security.exploit_feed") or []:
+            try:
+                rid = str(e["id"])
+                if not re.fullmatch(r"feed-[A-Za-z0-9-]{1,40}", rid):
+                    raise ValueError(rid)
+                exploits.clean_extra([e["rx"]])
+                feed.append((e["rx"], rid))
+            except (KeyError, TypeError, ValueError, v.ValidationError) as exc:
+                self.warn(f"Exploit feed: entry skipped ({exc})")
+        entries = exploits.nginx_entries(self.s.get("security.exploit_disabled") or [], extra, feed)
         return {**entries, "source": exploits.HEADER_SOURCE}
 
     @staticmethod

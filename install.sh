@@ -384,13 +384,14 @@ ctl bootstrap --server-ip "$SERVER_IP" --listen-ip "$LISTEN_IP" --admin-port "$A
               --admin-cidrs "$ADMIN_CIDRS" ${ACME_EMAIL:+--acme-email "$ACME_EMAIL"} | sed 's/^/    /'
 
 step "Services"
-install -m 0644 "$SRC_DIR"/deploy/systemd/sallyport-*.service /etc/systemd/system/
+install -m 0644 "$SRC_DIR"/deploy/systemd/sallyport-*.service "$SRC_DIR"/deploy/systemd/sallyport-*.timer /etc/systemd/system/
 install -m 0644 "$SRC_DIR/deploy/logrotate/sallyport" /etc/logrotate.d/sallyport
 if [[ "$DB_MODE" != "local" ]]; then
   sed -i 's/ postgresql-17.service//' /etc/systemd/system/sallyport-*.service
 fi
 systemctl daemon-reload
 systemctl enable sallyport-agent sallyport-web sallyport-collector >/dev/null 2>&1
+systemctl enable --now sallyport-feeds.timer >/dev/null 2>&1 || true
 # sallyport-cloudflared is enabled by the agent once a tunnel is configured.
 [[ -s "$ETC/cloudflared/token" ]] && systemctl try-restart sallyport-cloudflared >/dev/null 2>&1 || true
 systemctl restart sallyport-agent

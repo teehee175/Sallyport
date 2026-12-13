@@ -34,6 +34,18 @@ DEFAULTS: Dict[str, Any] = {
     "security.block_status": 403,
     "security.exploit_shield": True, # global exploit rules (exploits.py)
     "security.exploit_disabled": [], # rule ids switched off
+    "security.exploit_feed": [],     # patterns added by the exploit feed watcher
+    "feeds.enabled": True,
+    "feeds.auto_add": True,
+    "feeds.min_severity": "medium",
+    "feeds.expire_days": 30,         # 0 = never; entries that caught attacks are kept
+    "feeds.max_patterns": 300,
+    "feeds.max_per_run": 15,
+    "feeds.notify_url": "",          # optional webhook (ntfy, Discord, Slack-compatible text POST)
+    "feeds.notify_notices": True,    # include new KEVs that have no template yet
+    "feeds.match_tags": ["wordpress", "wp-plugin", "wp-theme", "wp", "php", "apache", "httpd", "nginx", "java",
+                         "spring", "springboot", "log4j", "tomcat", "vaultwarden", "bitwarden", "nagios", "crafty",
+                         "minecraft", "uptime-kuma", "plex", "fortinet", "fortios", "fortigate", "fortiweb", "kev"],
     "security.exploit_extra": [],    # custom regexes, matched against the raw request
     "security.session_hours": 12,
     "security.idle_minutes": 60,

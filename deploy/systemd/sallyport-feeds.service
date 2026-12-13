@@ -1,0 +1,23 @@
+[Unit]
+Description=Sallyport exploit feed watcher (nuclei templates, CISA KEV)
+After=network-online.target postgresql-17.service sallyport-agent.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/sallyport/venv/bin/python -m sallyport.feeds
+StateDirectory=sallyport/feeds
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sallyport/feeds /run/sallyport
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+TimeoutStartSec=15min

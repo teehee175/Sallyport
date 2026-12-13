@@ -83,8 +83,40 @@
       {% endfor %}
       </tbody></table></div></div>
   {% endif %}
+  <div class="card" id="feeds"><div class="card-h"><h2>Exploit feeds</h2><small class="muted">Checks nuclei templates and CISA KEV every 15 minutes.</small></div><div class="card-b">
+    <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
+      <div class="grid g2">
+        <div>
+          {{ F.check('feeds_enabled', 'Watch exploit feeds', st.get('feeds.enabled'), 'New exploit paths are replayed against 30 days of traffic first; any that would have blocked a real request are skipped.') }}
+          {{ F.check('feeds_auto_add', 'Add patterns automatically', st.get('feeds.auto_add'), 'Off: candidates only go to the audit log and the webhook.') }}
+          {{ F.select('feeds_min_severity', 'Minimum severity', [('low','Low'),('medium','Medium'),('high','High'),('critical','Critical')], st.get('feeds.min_severity'), help='Known-exploited (KEV) entries are always included.') }}
+          {{ F.text('feeds_expire_days', 'Expire after (days)', st.get('feeds.expire_days'), type='number', help='Patterns that catch attacks are kept. 0 never expires.') }}
+        </div>
+        <div>
+          {{ F.text('feeds_notify_url', 'Webhook URL', st.get('feeds.notify_url'), placeholder='https://ntfy.sh/your-topic', help='ntfy or any plain-text webhook, Discord, Slack or Microsoft Teams (Workflows). Blank turns notifications off.') }}
+          {{ F.check('feeds_notify_notices', 'Also notify new KEVs with no pattern yet', st.get('feeds.notify_notices')) }}
+        </div>
+      </div>
+    </fieldset>
+  </div></div>
+  {% if feed %}
+  <div class="card"><div class="card-h"><h2>From exploit feeds</h2><small class="muted">Added automatically from new nuclei templates and CISA KEV after a 30-day replay check. Unkept entries expire unless they catch attacks.</small></div>
+    <div class="table-wrap"><table class="table-compact rule-table">
+      <thead><tr><th>Exploit</th><th class="hide-sm">Pattern</th><th class="num col-hits">Hits</th><th class="hide-sm col-last">Added</th><th class="hide-sm">Expires</th></tr></thead>
+      <tbody>
+      {% for e in feed|reverse %}
+        {% set h = hits.get(e.id) %}
+        <tr><td><strong>{{ e.cve or e.id[5:] }}</strong>{% if e.kev %} <span class="badge err">KEV</span>{% endif %} <span class="badge {{ 'err' if e.severity == 'critical' else 'warn' }}">{{ e.severity }}</span><br><small class="muted">{{ e.name }}</small></td>
+          <td class="hide-sm"><code>{{ e.rx }}</code></td>
+          <td class="num">{% if h %}<a href="/traffic?rule={{ e.id }}">{{ "{:,}".format(h.n) }}</a>{% else %}0{% endif %}</td>
+          <td class="nowrap hide-sm">{{ e.added[:10] }}</td>
+          <td class="nowrap hide-sm">{{ 'kept' if e.keep else (e.expires[:10] if e.expires else 'never') }}</td></tr>
+      {% endfor %}
+      </tbody></table></div></div>
+  {% endif %}
   {% if not ro %}<div class="form-actions mt-2"><button class="btn primary" type="submit">Save exploit shield</button></div>{% endif %}
   </form>
+  {% if not ro and st.get("feeds.notify_url") %}<div class="form-actions mt-2">{{ F.post_button("/security/notify-test", "Send test notification") }}</div>{% endif %}
 </section>
 
 <section data-tab="geo" hidden>
