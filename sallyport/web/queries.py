@@ -245,10 +245,14 @@ LOG_FILTERS = {
 }
 
 
-def browse(filters: Dict[str, str], before_id: Optional[int] = None, limit: int = 100,
-           since: Optional[dt.datetime] = None) -> List[Dict[str, Any]]:
+def _browse_where(filters: Dict[str, str], since: Optional[dt.datetime] = None,
+                  until: Optional[dt.datetime] = None, hide_cidrs: Optional[List[str]] = None,
+                  upto_id: Optional[int] = None) -> Tuple[List[str], Dict[str, Any]]:
     where = ["TRUE"]
-    params: Dict[str, Any] = {"limit": limit}
+    params: Dict[str, Any] = {}
+    if hide_cidrs:
+        where.append("NOT (client_ip <<= ANY(CAST(:hide_cidrs AS inet[])))")
+        params["hide_cidrs"] = list(hide_cidrs)
     for key, clause in LOG_FILTERS.items():
         val = (filters.get(key) or "").strip()
         if not val:
@@ -273,12 +277,27 @@ def browse(filters: Dict[str, str], before_id: Optional[int] = None, limit: int 
         where.append("blocked IS NULL")
     if not filters.get("route") and filters.get("admin") != "1":
         where.append(NOT_ADMIN)
-    if before_id:
-        where.append("id < :before")
-        params["before"] = before_id
     if since:
         where.append("ts >= :since")
         params["since"] = since
+    if until:
+        where.append("ts < :until")
+        params["until"] = until
+    if upto_id:
+        where.append("id <= :upto")
+        params["upto"] = upto_id
+    return where, params
+
+
+def browse(filters: Dict[str, str], before_id: Optional[int] = None, limit: int = 100,
+           since: Optional[dt.datetime] = None, hide_cidrs: Optional[List[str]] = None,
+           until: Optional[dt.datetime] = None, offset: int = 0, upto_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    where, params = _browse_where(filters, since, until, hide_cidrs, upto_id)
+    params["limit"] = limit
+    params["offset"] = max(0, int(offset))
+    if before_id:
+        where.append("id < :before")
+        params["before"] = before_id
     return _rows(
         f"""
         SELECT id, ts, host, route, method, scheme, path, query, status, bytes_sent, request_time,
@@ -287,10 +306,16 @@ def browse(filters: Dict[str, str], before_id: Optional[int] = None, limit: int 
                device_model, is_bot, bot_name, bot_category, bot_score, referer, accept_language,
                tls_protocol, http_version, blocked, request_id, via, rule
         FROM http_requests WHERE {' AND '.join(where)}
-        ORDER BY id DESC LIMIT :limit
+        ORDER BY id DESC LIMIT :limit OFFSET :offset
         """,
         params,
     )
+
+
+def browse_count(filters: Dict[str, str], since: Optional[dt.datetime] = None, until: Optional[dt.datetime] = None,
+                 hide_cidrs: Optional[List[str]] = None, upto_id: Optional[int] = None) -> int:
+    where, params = _browse_where(filters, since, until, hide_cidrs, upto_id)
+    return int(_one(f"SELECT count(*) AS n FROM http_requests WHERE {' AND '.join(where)}", params).get("n") or 0)
 
 
 def browse_streams(filters: Dict[str, str], before_id: Optional[int] = None, limit: int = 100) -> List[Dict[str, Any]]:

@@ -308,3 +308,4 @@ pre.diff .add { color: #86efac; } pre.diff .del { color: #fca5a5; } pre.diff .hu
   .hide-sm, td.barcell, th.barcell { display: none; }
   .log td.client { width: 140px; max-width: 140px; }
 }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

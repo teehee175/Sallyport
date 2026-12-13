@@ -63,6 +63,7 @@ DEFAULTS: Dict[str, Any] = {
     # Logging
     "logs.retention_days": 30,
     "logs.store_query": False,
+    "logs.hidden_cidrs": [],  # hidden from Traffic logs unless asked for
     "logs.syslog_enabled": False,
     "logs.syslog_host": "",
     "logs.syslog_port": 514,

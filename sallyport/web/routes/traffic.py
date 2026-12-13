@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import ipaddress
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
@@ -16,7 +17,7 @@ from .. import core, queries
 router = APIRouter()
 
 FILTER_KEYS = ("host", "ip", "country", "status", "status_class", "method", "path", "device", "blocked", "rule", "route",
-               "bot", "blocked_any", "admin")
+               "bot", "blocked_any", "admin", "hidden")
 
 
 def _filters(request: Request) -> dict:
@@ -36,19 +37,54 @@ def _filters(request: Request) -> dict:
     return out
 
 
+PAGE_SIZE = 100
+
+
+def _local_dt(value: str) -> Optional[dt.datetime]:
+    value = (value or "").strip()[:32]
+    if not value:
+        return None
+    try:
+        return dt.datetime.fromisoformat(value).astimezone()
+    except ValueError:
+        return None
+
+
+def _page_links(page: int, pages: int) -> list:
+    keep = {1, pages} | set(range(max(1, page - 2), min(pages, page + 2) + 1))
+    out, prev = [], 0
+    for n in sorted(keep):
+        if n - prev > 1:
+            out.append(None)
+        out.append(n)
+        prev = n
+    return out
+
+
 @router.get("/traffic")
 async def traffic(request: Request):
     core.require(request)
     filters = _filters(request)
-    before = request.query_params.get("before")
+    qp = request.query_params
+    before = qp.get("before")
     before_id = int(before) if before and before.isdigit() else None
-    rng = request.query_params.get("range") or ""
-    since = None
-    if rng in queries.RANGES:
+    upto = qp.get("upto")
+    upto_id = int(upto) if upto and upto.isdigit() else None
+    page = int(qp.get("page")) if (qp.get("page") or "").isdigit() and int(qp.get("page")) > 0 else 1
+    rng = qp.get("range") or ""
+    since_dt, until_dt = _local_dt(qp.get("from")), _local_dt(qp.get("to"))
+    since = since_dt
+    if since is None and rng in queries.RANGES:
         since = utcnow() - queries.RANGES[rng][0]
+    hide = [] if filters.get("ip") or filters.get("hidden") == "1" else \
+        (core.cached_settings().get("logs.hidden_cidrs") or [])
+    total, err = 0, None
     try:
-        rows = await run_in_threadpool(queries.browse, filters, before_id, 100, since)
-        err = None
+        rows = await run_in_threadpool(queries.browse, filters, before_id, PAGE_SIZE, since, hide, until_dt,
+                                       (page - 1) * PAGE_SIZE, upto_id)
+        if rows and not upto_id and page == 1 and not before_id:
+            upto_id = rows[0]["id"]
+        total = await run_in_threadpool(queries.browse_count, filters, since, until_dt, hide, upto_id)
     except Exception as exc:
         rows, err = [], str(exc)
     hosts = []
@@ -56,11 +92,22 @@ async def traffic(request: Request):
         hosts = await run_in_threadpool(queries.hosts_seen, utcnow() - dt.timedelta(days=7))
     except Exception:
         pass
-    qs = "&".join(f"{k}={val}" for k, val in filters.items())
-    if rng:
+    qs = "&".join(f"{k}={quote(val)}" for k, val in filters.items())
+    if rng and not since_dt:
         qs += f"&range={rng}"
+    fmt = "%Y-%m-%dT%H:%M"
+    from_v = since_dt.strftime(fmt) if since_dt else ""
+    to_v = until_dt.strftime(fmt) if until_dt else ""
+    if from_v:
+        qs += f"&from={quote(from_v)}"
+    if to_v:
+        qs += f"&to={quote(to_v)}"
+    pages = max(1, -(-total // PAGE_SIZE))
+    page_qs = qs + (f"&upto={upto_id}" if upto_id else "")
     return core.render(request, "traffic.html", rows=rows, filters=filters, error=err, hosts=hosts, qs=qs,
-                       range=rng, ranges=list(queries.RANGES), next_before=rows[-1]["id"] if len(rows) == 100 else None)
+                       range=rng, ranges=list(queries.RANGES), from_v=from_v, to_v=to_v,
+                       page=page, pages=pages, total=total, page_qs=page_qs, page_size=PAGE_SIZE,
+                       page_links=_page_links(page, pages))
 
 
 @router.get("/traffic/streams")

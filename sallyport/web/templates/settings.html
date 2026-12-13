@@ -81,6 +81,7 @@
   <div class="form-grid">
     {{ F.text('retention_days', 'Keep traffic logs for (days)', st.get('logs.retention_days'), type='number') }}
     <div class="field"><span class="lbl">&nbsp;</span>{{ F.check('store_query', 'Store query strings (may contain tokens/PII)', st.get('logs.store_query')) }}</div>
+    <div class="full">{{ F.area('hidden_cidrs', 'Hide from Traffic logs', st.get('logs.hidden_cidrs'), rows=3, help='One IP or CIDR per line, e.g. your own WAN IP. Still logged and counted; tick Include hidden IPs or filter by IP to see them.') }}</div>
     <div class="full"><h3>Remote syslog forwarding</h3><p class="muted">Sends every enriched event as JSON (RFC 5424) to a SIEM / Graylog / Loki. The traffic database itself can also live on a remote PostgreSQL server — see the README.</p></div>
     <div class="field">{{ F.check('syslog_enabled', 'Forward events', st.get('logs.syslog_enabled')) }}</div>
     {{ F.text('syslog_host', 'Syslog host', st.get('logs.syslog_host')) }}

@@ -85,6 +85,7 @@ def _parse(s, f: core.Form, section: str, my_ip: str) -> dict:
         return {
             "logs.retention_days": f.int("retention_days", 30, 1, 3650, "Retention"),
             "logs.store_query": f.bool("store_query"),
+            "logs.hidden_cidrs": v.cidrs(f.str("hidden_cidrs")),
             "logs.syslog_enabled": f.bool("syslog_enabled") and bool(host),
             "logs.syslog_host": host,
             "logs.syslog_port": v.port(f.str("syslog_port") or 514, "Syslog port"),
