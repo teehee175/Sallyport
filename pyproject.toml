@@ -33,6 +33,7 @@ test = ["pytest>=7"]
 
 [project.scripts]
 sallyport-ctl = "sallyport.cli:main"
+sallyport-mcp = "sallyport.mcp.server:main"
 
 [tool.setuptools.packages.find]
 include = ["sallyport*"]

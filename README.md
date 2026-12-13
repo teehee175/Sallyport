@@ -323,3 +323,26 @@ sallyport-ctl restore-original  # give nginx its pre-sallyport nginx.conf back
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 sudo .venv/bin/pytest          # renderer tests run the real `nginx -t` when available
 ```
+
+## MCP server (Claude)
+
+`sallyport-mcp` lets Claude review traffic, hunt for attacks and act through Sallyport's own database and agent
+(never by editing nginx files). It speaks MCP over stdio, has no extra dependencies, and runs as root on this host:
+Claude Desktop starts it over SSH.
+
+* **Traffic and threats**: overview, request search, top values, time series, IP profile, exploit activity, attack
+  sources by IP / subnet / ASN / country, shield gaps (attacks that got through, with possible exposure),
+  brute-force and scanner suspects, ban candidates, error/upstream health, stream sessions, nginx error log,
+  raw log tail, audit log, one-call `security_report`.
+* **Defence**: ban / ban many / unban (refuses the admin allowlist, this server, and without `force` exempt and
+  Cloudflare ranges), exploit rules on/off, custom patterns (validated and replayed over logged traffic first),
+  shield settings, any setting with type checks, per-host security switches, path IP allowlists, geo policies,
+  preview / apply / rollback.
+* **Host**: health, journal, SELinux denials, firewalld and listeners, OS security updates, NVD CVEs for nginx and
+  OpenSSL, certificates, TLS probe, upstream reachability, `sallyport-ctl doctor`, and a root shell
+  (`SALLYPORT_MCP_ALLOW_SHELL=0` turns it off).
+* **Edge and reputation** (optional keys): FortiGate address-group blocks, Cloudflare IP access rules, AbuseIPDB
+  check and report.
+
+Every change is in the audit log as user `mcp`. Optional settings and API keys go in `/etc/sallyport/mcp.env`
+(see `deploy/mcp/mcp.env.example`). On Windows, `deploy/mcp/Add-SallyportMcp.ps1 -SshHost <sallyport-ip>` adds the Claude Desktop entry.
