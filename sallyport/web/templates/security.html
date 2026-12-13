@@ -155,6 +155,7 @@
       <fieldset {{ 'disabled' if ro }} class="fieldset-plain">
         {{ F.check('autoban_enabled', 'Ban abusive clients automatically', st.get('autoban.enabled')) }}
         {{ F.check('restart_on_repeat', 'Restart a ban from today when the banned client keeps attacking', st.get('autoban.restart_on_repeat')) }}
+        {{ F.check('cloudflare_sync', 'Also block banned addresses at Cloudflare', st.get('bans.cloudflare_sync'), 'Adds an account-wide IP Access Rule for each active ban and removes it when the ban ends. Needs the Cloudflare token in mcp.env.') }}
         <div class="form-grid mt-1">
           {{ F.text('window_minutes', 'Window (minutes)', st.get('autoban.window_minutes'), type='number') }}
           {{ F.text('ban_minutes', 'First ban (minutes, doubles for repeat offenders)', st.get('autoban.ban_minutes'), type='number') }}

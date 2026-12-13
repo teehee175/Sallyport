@@ -73,6 +73,8 @@ DEFAULTS: Dict[str, Any] = {
     "autoban.exploit_ban_minutes": 10080,  # first-hit ban for exploit rules; 0 = drop only
     "autoban.exempt_cidrs": list(PRIVATE_CIDRS),
     "autoban.restart_on_repeat": True,  # banned client repeats the offence: ban restarts from now
+    "bans.cloudflare_sync": True,     # mirror active bans to Cloudflare IP Access Rules
+    "bans.cloudflare_max": 1000,
     # Logging
     "logs.retention_days": 30,
     "logs.store_query": False,

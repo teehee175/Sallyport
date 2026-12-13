@@ -23,7 +23,7 @@ from .. import __version__, db, geo, paths
 from .. import settings as settings_mod
 from ..db.models import Ban
 from . import apply as apply_mod
-from . import certs, legacy, system, tunnel
+from . import certs, cfbans, legacy, system, tunnel
 from .jobs import JobRunner
 
 log = logging.getLogger("sallyport.agent")
@@ -125,6 +125,7 @@ def _bans_sync(args: dict, user: str) -> dict:
             time.sleep(wait)
         res = apply_mod.sync_bans(user)
         _last_ban_sync[0] = time.time()
+        cfbans.kick()
         return res
 
 
@@ -310,6 +311,7 @@ def main() -> None:
     jobs = JobRunner()
     stop = threading.Event()
     threading.Thread(target=scheduler, args=(stop,), name="sp-scheduler", daemon=True).start()
+    threading.Thread(target=cfbans.worker, args=(stop,), name="sp-cfbans", daemon=True).start()
 
     def _term(signum, frame):
         stop.set()
