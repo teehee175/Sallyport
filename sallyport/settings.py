@@ -60,6 +60,7 @@ DEFAULTS: Dict[str, Any] = {
     "autoban.ban_minutes": 1440,
     "autoban.exploit_ban_minutes": 10080,  # first-hit ban for exploit rules; 0 = drop only
     "autoban.exempt_cidrs": list(PRIVATE_CIDRS),
+    "autoban.restart_on_repeat": True,  # banned client repeats the offence: ban restarts from now
     # Logging
     "logs.retention_days": 30,
     "logs.store_query": False,

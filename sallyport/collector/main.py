@@ -86,6 +86,7 @@ class Collector:
         self.syslog = SyslogForwarder()
         self.banned: Dict[str, float] = {}  # ip -> expiry epoch (local view)
         self.ban_hits: Dict[str, int] = {}
+        self.restarted: Dict[str, float] = {}  # ip -> last restart epoch
         self.exempt: List[ipaddress._BaseNetwork] = []
         self.stop = threading.Event()
         self.last: Dict[str, float] = {}
@@ -213,6 +214,41 @@ class Collector:
         log.warning("auto-banned %s for %s: %s", ip, duration, reason_txt)
         self._sync_pending.set()
 
+    def maybe_restart(self, ip: str, row: dict, counts: Dict[str, int]) -> None:
+        st = self.settings
+        if not st.get("autoban.restart_on_repeat", True) or self._exempt(ip):
+            return
+        if time.time() - self.restarted.get(ip, 0) < 900:
+            return
+        # Same triggers as a new ban, minus client errors (every banned request is a 444).
+        if counts["first_hit"] and int(st.get("autoban.exploit_ban_minutes") or 0):
+            reason = f"exploit: {exploits.label(row['rule'])}"
+        elif counts["probe"] >= int(st.get("autoban.probe_threshold") or 5):
+            reason = f"{counts['probe']} vulnerability probes"
+        elif counts["scanner"] >= int(st.get("autoban.scanner_threshold") or 3):
+            reason = f"scanner user-agent ({row.get('bot_name')})"
+        elif counts["catchall"] >= int(st.get("autoban.catchall_threshold") or 15):
+            reason = f"{counts['catchall']} requests to unknown hosts"
+        else:
+            return
+        self.restarted[ip] = time.time()
+        with db.scope() as s:
+            ban = s.execute(select(Ban).where(Ban.cidr == ip)).scalar_one_or_none()
+            if ban is None or ban.expires_at is None or ban.created_at is None:
+                return
+            duration = ban.expires_at - ban.created_at
+            now = utcnow()
+            expires = now + duration
+            if duration.total_seconds() <= 0 or expires <= ban.expires_at:
+                return
+            old = ban.expires_at
+            ban.created_at, ban.expires_at = now, expires
+            s.add(AuditLog(username="collector", action="ban.restart", target=ip,
+                           detail={"reason": reason, "minutes": int(duration.total_seconds() // 60),
+                                   "old_expiry": old.isoformat(), "new_expiry": expires.isoformat()}))
+        self.banned[ip] = expires.timestamp()
+        log.warning("ban on %s restarted for %s: %s", ip, duration, reason)
+
     def _ban_sync_loop(self) -> None:
         while not self.stop.is_set():
             if self._sync_pending.wait(5):
@@ -248,6 +284,10 @@ class Collector:
                 exp = self.banned.get(ip)
                 if exp is not None and exp > now:
                     self.ban_hits[ip] = self.ban_hits.get(ip, 0) + 1
+                    try:
+                        self.maybe_restart(ip, row, counts)
+                    except Exception:
+                        log.exception("ban restart for %s failed; continuing", ip)
             else:
                 try:
                     self.maybe_ban(ip, row, counts)

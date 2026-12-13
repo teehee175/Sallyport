@@ -233,6 +233,7 @@ async def bots_save(request: Request):
             "bots.default_block_empty_ua": f.bool("default_block_empty_ua"),
             "security.block_status": 444 if f.str("block_status") == "444" else 403,
             "autoban.enabled": f.bool("autoban_enabled"),
+            "autoban.restart_on_repeat": f.bool("restart_on_repeat"),
             "autoban.window_minutes": f.int("window_minutes", 10, 1, 1440, "Window"),
             "autoban.probe_threshold": f.int("probe_threshold", 5, 1, 10000, "Probe threshold"),
             "autoban.scanner_threshold": f.int("scanner_threshold", 3, 1, 10000, "Scanner threshold"),
