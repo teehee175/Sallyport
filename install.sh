@@ -120,12 +120,19 @@ fi
 ok "admin panel: https://$LISTEN_IP:$ADMIN_PORT  allowed from: $ADMIN_CIDRS"
 
 PY=""
-for cand in python3.12 python3.11 python3; do
-  if command -v "$cand" >/dev/null && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'; then
-    PY=$(command -v "$cand"); break
-  fi
-done
-[[ -n "$PY" ]] || die "Python >= 3.9 is required"
+find_python() {
+  for cand in python3.12 python3.11 python3; do
+    if command -v "$cand" >/dev/null && "$cand" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+      PY=$(command -v "$cand"); return 0
+    fi
+  done
+  return 1
+}
+if ! find_python; then
+  # RHEL 9 ships 3.9 as python3; 3.11 comes from AppStream (needs a registered system).
+  dnf -y -q --setopt=skip_if_unavailable=True install python3.11 python3.11-pip >/dev/null 2>&1 || true
+  find_python || die "Python >= 3.11 is required (dnf install python3.11; on RHEL register the system first)"
+fi
 ok "Python: $($PY -V)"
 
 step "Checking for conflicting web servers"
@@ -241,6 +248,11 @@ ok "config $ETC, state $STATE, logs $NGX_LOG"
 
 step "Python environment ($VENV)"
 if [[ -x "$VENV/bin/python" ]] && ! "$VENV/bin/python" -c 'import sys' >/dev/null 2>&1; then rm -rf "$VENV"; fi
+# Rebuild when the interpreter changed (e.g. 3.9 -> 3.11); the old venv is kept until the new one installs.
+if [[ -x "$VENV/bin/python" ]] && [[ "$("$VENV/bin/python" -c 'import sys; print(sys.version_info[:2])')" != "$("$PY" -c 'import sys; print(sys.version_info[:2])')" ]]; then
+  rm -rf "$VENV.old" && mv "$VENV" "$VENV.old"
+  warn "rebuilding $VENV for $($PY -V); previous environment kept in $VENV.old"
+fi
 [[ -x "$VENV/bin/python" ]] || "$PY" -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip wheel setuptools
 "$VENV/bin/pip" install -q -r "$SRC_DIR/requirements.txt"

@@ -7,7 +7,7 @@ name = "sallyport"
 version = "0.1.0"
 description = "Configurable nginx edge reverse proxy with admin panel, ACME, geo/bot analytics and least-privilege agent"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
