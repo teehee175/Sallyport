@@ -28,6 +28,9 @@ from .tail import Tailer, load_state, save_state
 log = logging.getLogger("sallyport.collector")
 
 
+SYNC_GATHER = 1.0  # seconds to collect bans from the same burst
+SYNC_MIN_GAP = 5.0  # minimum seconds between nginx reloads
+
 class SyslogForwarder:
     """RFC 5424 forwarding of enriched events (one JSON document per message)."""
 
@@ -250,10 +253,12 @@ class Collector:
         log.warning("ban on %s restarted for %s: %s", ip, duration, reason)
 
     def _ban_sync_loop(self) -> None:
+        last = 0.0
         while not self.stop.is_set():
             if self._sync_pending.wait(5):
+                time.sleep(max(SYNC_GATHER, last + SYNC_MIN_GAP - time.monotonic()))  # first ban fast, bursts batched
                 self._sync_pending.clear()
-                time.sleep(10)  # batch bursts: first-hit bans arrive in waves, each sync reloads nginx
+                last = time.monotonic()
                 try:
                     res = agent.call("bans.sync", timeout=60)
                     log.info("bans.sync: %s", res.get("output") if isinstance(res, dict) else res)
