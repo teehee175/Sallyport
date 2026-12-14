@@ -16,7 +16,7 @@ maxminddb==2.8.2
 ua-parser==1.0.1
 ua-parser-builtins==0.18.0.post1
 crossplane==0.5.8
-requests==2.32.5
+requests==2.33.0
 # ACME: run only by the root agent, against /etc/sallyport/letsencrypt.
 certbot==4.2.0
 certbot-dns-route53==4.2.0

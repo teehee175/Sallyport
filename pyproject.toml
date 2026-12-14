@@ -24,7 +24,7 @@ dependencies = [
     "ua-parser>=1.0",
     "ua-parser-builtins",
     "crossplane>=0.5",
-    "requests>=2.31",
+    "requests>=2.33.0",
 ]
 
 [project.optional-dependencies]
