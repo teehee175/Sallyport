@@ -64,3 +64,11 @@ CLOUDFLARED_BIN = os.environ.get("SALLYPORT_CLOUDFLARED_BIN", "/usr/bin/cloudfla
 CLOUDFLARED_UNIT = "sallyport-cloudflared.service"
 CLOUDFLARED_TOKEN = ETC_DIR / "cloudflared" / "token"
 CLOUDFLARED_METRICS = "127.0.0.1:20241"
+
+# Self-updates: the source and trusted keys are root-owned files, never settings the panel can change.
+UPDATE_CONF = ETC_DIR / "update.conf"
+UPDATE_SIGNERS = ETC_DIR / "update" / "allowed_signers"
+UPDATE_DIR = STATE_DIR / "updates"
+UPDATE_STATUS = UPDATE_DIR / "status.json"
+UPDATE_UNIT = "sallyport-update"
+ENVS_DIR = VENV_DIR.parent / "envs"

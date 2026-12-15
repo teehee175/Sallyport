@@ -91,7 +91,8 @@ The installer:
 6. creates the schema and roles, an admin user, and then **asks** before taking over `nginx.conf`.
 
 Useful options: `--yes`, `--admin-cidrs 192.168.1.0/24,192.168.20.50`, `--admin-port 8443`, `--acme-email`,
-`--no-adopt`, `--no-mask`. Re-run `install.sh` after `git pull` to upgrade.
+`--no-adopt`, `--no-mask`. To upgrade, use the built-in updater (below) or run `git pull` and then
+`sudo ./install.sh --upgrade`.
 
 ### Remote database / remote logging
 
@@ -296,6 +297,61 @@ naming the internal host are changed back to it. Links inside page bodies are no
 own base URL to the public name. If the backend redirects HTTP to HTTPS, use an HTTPS upstream on its TLS port, or
 visitors will loop.
 
+## Updates and releases
+
+Servers install **signed release tags** (`vX.Y.Z`) from the repository named in `/etc/sallyport/update.conf`
+(set from the clone's `origin` at install). A tag is only installed if its SSH signature matches a key in
+`/etc/sallyport/update/allowed_signers`. That file and the source live on the server and are root-owned, so
+neither a stolen GitHub login nor the admin panel can make a server install something you didn't sign.
+
+* **Checking:** the agent looks for a newer tag twice a day and shows it under *System → Updates* with the
+  release notes. It can post new releases and update results to the exploit-feeds webhook.
+* **Installing:** an admin clicks *Install*, or runs `sudo sallyport-ctl update`. With *Install new releases
+  automatically* on, the agent does it inside the window you set (server time).
+* **What an update does:** verifies the tag, backs up the database (local PostgreSQL only), unit files and
+  the current Python environment, then runs the release's `install.sh --upgrade` in its own
+  `sallyport-update` unit. Each release gets a new environment under `/usr/local/lib/sallyport/envs/`.
+* **If it fails:** when the installer fails or the new version doesn't pass its checks (services running,
+  agent reporting the new version, `nginx -t`, panel answering), the updater switches back to the previous
+  environment and unit files, restores the database if the schema changed, and re-applies the nginx
+  configuration. A release that rolled back isn't installed automatically again.
+
+```
+sudo sallyport-ctl update --check     # look for a release
+sudo sallyport-ctl update             # install the newest one (asks first)
+sudo sallyport-ctl update --status    # result and log of the last update
+journalctl -u sallyport-update        # the same log, from systemd
+```
+
+Updates stay off until both files are filled in. The installer copies the keys from
+`deploy/release/allowed_signers` in the checkout it runs from, so check that file before a first install.
+
+### Cutting a release (maintainers)
+
+One-time setup, on your own machine rather than a server:
+
+```bash
+ssh-keygen -t ed25519 -C "sallyport release" -f ~/.ssh/sallyport_release
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/sallyport_release.pub
+echo "release namespaces=\"git\" $(cat ~/.ssh/sallyport_release.pub)" >> deploy/release/allowed_signers
+git commit -am "Trust the release signing key"
+```
+
+Add the public key to GitHub as a **signing key** too, so tags show as Verified. Keep the private key off the
+servers. Rotating it works the same way: add the new key in a release signed with the old one.
+
+Each release:
+
+```bash
+scripts/release.sh 0.2.0      # bumps the version, commits, signs the tag and verifies it
+git push origin HEAD v0.2.0
+```
+
+The release workflow checks the signature again on GitHub and publishes the release notes from the tag
+message. Schema changes only go forward, so a release that changes existing columns relies on the
+updater's database restore to roll back.
+
 ## CLI
 
 ```
@@ -305,6 +361,7 @@ sallyport-ctl preview | apply   # show diff / apply
 sallyport-ctl user add NAME --role operator|viewer|admin [--generate]
 sallyport-ctl user passwd|disable|enable|reset-mfa NAME
 sallyport-ctl geo-update        # refresh DB-IP data now
+sallyport-ctl update [--check|--status]  # signed-release updates
 sallyport-ctl restore-original  # give nginx its pre-sallyport nginx.conf back
 ```
 
@@ -312,9 +369,10 @@ sallyport-ctl restore-original  # give nginx its pre-sallyport nginx.conf back
 
 | Path | Contents |
 |---|---|
-| `/etc/sallyport/` | env files per service, agent keypair, proxy secret, admin/fallback certs, ACME state |
+| `/etc/sallyport/` | env files per service, agent keypair, proxy secret, admin/fallback certs, ACME state, update source and trusted release keys |
 | `/etc/nginx/sallyport/` | generated config (root-only; never edit) |
-| `/var/lib/sallyport/` | backups, geo databases, ACME webroot, collector state |
+| `/var/lib/sallyport/` | backups, geo databases, ACME webroot, collector state, update backups and logs |
+| `/usr/local/lib/sallyport/envs/` | one Python environment per installed release; `venv` points at the active one |
 | `/var/log/nginx/sallyport/` | JSON access / stream logs (rotated daily) |
 
 ## Development

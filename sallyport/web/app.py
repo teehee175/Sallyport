@@ -45,7 +45,8 @@ class Gate(BaseHTTPMiddleware):
                 return PlainTextResponse("Forbidden", status_code=403)
             ip = core.client_ip(request)
             allowed = core.cached_settings().get("admin.allowed_cidrs") or []
-            if not v.ip_in_cidrs(ip, allowed):
+            # The updater's health check calls /healthz on loopback with the secret.
+            if request.url.path != "/healthz" and not v.ip_in_cidrs(ip, allowed):
                 log.warning("blocked admin request from %s (not in allowlist)", ip)
                 return PlainTextResponse("Forbidden", status_code=403)
         request.state.db = db.session()

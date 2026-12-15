@@ -41,9 +41,14 @@ def _fmt_dt(value: Optional[dt.datetime], fmt: str = "%Y-%m-%d %H:%M") -> str:
     return value.astimezone().strftime(fmt)
 
 
-def _ago(value: Optional[dt.datetime]) -> str:
+def _ago(value) -> str:
     if not value:
         return "never"
+    if isinstance(value, str):  # ISO timestamps from JSON settings and status files
+        try:
+            value = dt.datetime.fromisoformat(value)
+        except ValueError:
+            return value
     secs = (utcnow() - value).total_seconds()
     future = secs < 0
     secs = abs(secs)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sallyport"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Configurable nginx edge reverse proxy with admin panel, ACME, geo/bot analytics and least-privilege agent"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,6 +35,9 @@ test = ["pytest>=7"]
 sallyport-ctl = "sallyport.cli:main"
 sallyport-mcp = "sallyport.mcp.server:main"
 sallyport-feeds = "sallyport.feeds:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "sallyport.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["sallyport*"]

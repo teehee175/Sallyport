@@ -2,6 +2,7 @@
 # Install or upgrade Sallyport on RHEL 9 and its rebuilds (Rocky, Alma, CentOS Stream).
 #   sudo ./install.sh                     # interactive
 #   sudo ./install.sh --yes --admin-cidrs 192.168.1.0/24,192.168.20.50
+#   sudo ./install.sh --upgrade           # what the updater runs; also fine after a manual git pull
 # Re-running upgrades code, units and schema in place; secrets, env files and data are kept.
 set -Eeuo pipefail
 
@@ -30,6 +31,7 @@ ADOPT=ask                # ask | yes | no
 SKIP_PACKAGES=0
 NO_MASK=0
 WITH_CLOUDFLARED=0
+UPGRADE=0
 
 usage() {
   cat <<EOF
@@ -50,6 +52,7 @@ Usage: sudo $0 [options]
   --skip-packages          do not call dnf
   --no-mask                leave installed-but-disabled web servers (e.g. httpd) unmasked
   --with-cloudflared       install cloudflared from Cloudflare's package repo (Cloudflare Tunnel support)
+  --upgrade                upgrade an existing install without prompts; leaves other services alone
 EOF
 }
 
@@ -70,6 +73,7 @@ while [[ $# -gt 0 ]]; do
     --skip-packages) SKIP_PACKAGES=1 ;;
     --no-mask) NO_MASK=1 ;;
     --with-cloudflared) WITH_CLOUDFLARED=1 ;;
+    --upgrade) UPGRADE=1; ASSUME_YES=1; NO_MASK=1; ADOPT=no ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option $1"; usage; exit 2 ;;
   esac
@@ -104,6 +108,7 @@ step "Preflight"
 [[ "${VERSION_ID%%.*}" -ge 9 ]] || warn "tested on EL9; detected $PRETTY_NAME"
 ok "$PRETTY_NAME"
 command -v systemctl >/dev/null || die "systemd required"
+if [[ $UPGRADE -eq 1 ]]; then [[ -s "$ETC/web.env" ]] || die "--upgrade needs an existing install ($ETC/web.env missing)"; fi
 SELINUX_MODE=$(getenforce 2>/dev/null || echo Disabled)
 ok "SELinux: $SELINUX_MODE"
 
@@ -113,11 +118,11 @@ PRIMARY_IP=$(ip -4 -o addr show dev "${PRIMARY_IF:-lo}" 2>/dev/null | awk '{prin
 SERVER_IP="$LISTEN_IP"
 if [[ -z "$ADMIN_CIDRS" ]]; then
   LAN=$(python3 -c "import ipaddress,sys;print(ipaddress.ip_interface(sys.argv[1]).network)" "$PRIMARY_IP" 2>/dev/null || true)
-  SSH_IP="${SSH_CLIENT%% *}"
+  SSH_IP="${SSH_CLIENT:-}"; SSH_IP="${SSH_IP%% *}"
   ADMIN_CIDRS="$LAN"
   if [[ -n "$SSH_IP" ]]; then ADMIN_CIDRS="$ADMIN_CIDRS,$SSH_IP"; fi
 fi
-ok "admin panel: https://$LISTEN_IP:$ADMIN_PORT  allowed from: $ADMIN_CIDRS"
+[[ $UPGRADE -eq 1 ]] || ok "admin panel: https://$LISTEN_IP:$ADMIN_PORT  allowed from: $ADMIN_CIDRS"
 
 PY=""
 find_python() {
@@ -142,6 +147,7 @@ for svc in httpd apache2 lighttpd caddy haproxy traefik varnish envoy; do
   active=$(systemctl show "$svc.service" -p ActiveState --value)
   enabled=$(systemctl show "$svc.service" -p UnitFileState --value)
   if [[ "$load" == "masked" || "$enabled" == "masked" ]]; then ok "$svc is masked"; continue; fi
+  if [[ $UPGRADE -eq 1 ]]; then warn "$svc is $active / $enabled; left alone during an upgrade"; continue; fi
   if [[ "$active" == "active" || "$enabled" == "enabled" ]]; then
     warn "$svc is $active / $enabled and would fight nginx for ports 80/443"
     if confirm "Stop, disable and mask $svc?" y; then
@@ -165,7 +171,7 @@ done
 ok "ports 80, 443 and $ADMIN_PORT are free or held by nginx"
 
 step "Packages"
-need=(nginx nginx-mod-stream policycoreutils-python-utils firewalld openssl logrotate tar iproute)
+need=(nginx nginx-mod-stream policycoreutils-python-utils firewalld openssl logrotate tar iproute git-core openssh)
 missing=()
 for p in "${need[@]}"; do rpm -q "$p" >/dev/null 2>&1 || missing+=("$p"); done
 if [[ ${#missing[@]} -gt 0 ]]; then
@@ -246,21 +252,35 @@ done
 install -d -m 0755 "$PREFIX"
 ok "config $ETC, state $STATE, logs $NGX_LOG"
 
-step "Python environment ($VENV)"
-if [[ -x "$VENV/bin/python" ]] && ! "$VENV/bin/python" -c 'import sys' >/dev/null 2>&1; then rm -rf "$VENV"; fi
-# Rebuild when the interpreter changed (e.g. 3.9 -> 3.11); the old venv is kept until the new one installs.
-if [[ -x "$VENV/bin/python" ]] && [[ "$("$VENV/bin/python" -c 'import sys; print(sys.version_info[:2])')" != "$("$PY" -c 'import sys; print(sys.version_info[:2])')" ]]; then
-  rm -rf "$VENV.old" && mv "$VENV" "$VENV.old"
-  warn "rebuilding $VENV for $($PY -V); previous environment kept in $VENV.old"
+step "Python environment"
+# Each install gets its own environment under envs/; $VENV is a symlink to the active one, so an
+# update can be undone by pointing it back.
+ENVS="$PREFIX/envs"
+install -d -m 0755 "$ENVS"
+if [[ -d "$VENV" && ! -L "$VENV" ]]; then
+  OLD_ENV="$ENVS/previous-$(date +%Y%m%d%H%M%S)"
+  mv "$VENV" "$OLD_ENV" && ln -s "$OLD_ENV" "$VENV"
 fi
-[[ -x "$VENV/bin/python" ]] || "$PY" -m venv "$VENV"
-"$VENV/bin/pip" install -q --upgrade pip wheel setuptools
-"$VENV/bin/pip" install -q -r "$SRC_DIR/requirements.txt"
-"$VENV/bin/pip" install -q --no-deps --force-reinstall "$SRC_DIR"
-"$VENV/bin/python" -m compileall -q "$VENV/lib" >/dev/null 2>&1 || true
+VERSION=$(sed -n 's/^__version__ = "\([^"]*\)"$/\1/p' "$SRC_DIR/sallyport/__init__.py")
+[[ -n "$VERSION" ]] || die "cannot read the version from $SRC_DIR/sallyport/__init__.py"
+NEW_ENV="$ENVS/$VERSION-$(date +%Y%m%d%H%M%S)"
+"$PY" -m venv "$NEW_ENV"
+"$NEW_ENV/bin/pip" install -q --upgrade pip wheel setuptools
+"$NEW_ENV/bin/pip" install -q -r "$SRC_DIR/requirements.txt"
+"$NEW_ENV/bin/pip" install -q --no-deps "$SRC_DIR"
+"$NEW_ENV/bin/python" -m compileall -q "$NEW_ENV/lib" >/dev/null 2>&1 || true
+"$NEW_ENV/bin/python" -c 'import sallyport.web.app, sallyport.agent.server' || die "the new environment does not import"
+ln -sfn "$NEW_ENV" "$PREFIX/venv.next" && mv -Tf "$PREFIX/venv.next" "$VENV"
 ln -sf "$VENV/bin/sallyport-ctl" /usr/local/sbin/sallyport-ctl
 install -m 0644 "$SRC_DIR/README.md" "$PREFIX/README.md"
-ok "Sallyport $("$VENV/bin/python" -c 'import sallyport; print(sallyport.__version__)') installed; CLI: sallyport-ctl"
+# Keep the active environment and the two before it.
+KEPT=0
+for env_dir in $(ls -1dt "$ENVS"/*/ 2>/dev/null); do
+  env_dir="${env_dir%/}"; KEPT=$((KEPT + 1))
+  [[ $KEPT -le 3 || "$env_dir" == "$NEW_ENV" ]] || rm -rf "$env_dir"
+done
+rm -rf "$PREFIX/venv.old"
+ok "Sallyport $VERSION installed in $NEW_ENV; CLI: sallyport-ctl"
 
 step "SELinux"
 if [[ "$SELINUX_MODE" != "Disabled" ]]; then
@@ -298,6 +318,8 @@ write_env() {  # write_env FILE OWNER_GROUP MODE  (stdin = content); never overw
 SOCK="host=/run/postgresql"
 if [[ "$DB_MODE" == "local" ]]; then
   PGDATA="/var/lib/pgsql/$PG_MAJOR/data"
+  pg_conf_sum() { cat "$PGDATA"/{sallyport.conf,postgresql.conf,pg_hba.conf,pg_ident.conf} 2>/dev/null | md5sum; }
+  PG_BEFORE=$(pg_conf_sum)
   if [[ ! -s "$PGDATA/PG_VERSION" ]]; then
     "/usr/pgsql-$PG_MAJOR/bin/postgresql-$PG_MAJOR-setup" initdb
     ok "cluster initialised in $PGDATA"
@@ -320,7 +342,11 @@ EOF
   fi
   grep -q "^sallyport  postgres" "$PGDATA/pg_ident.conf" || echo "sallyport  postgres     postgres" >> "$PGDATA/pg_ident.conf"
   systemctl enable "postgresql-$PG_MAJOR" >/dev/null 2>&1
-  systemctl restart "postgresql-$PG_MAJOR"
+  if ! systemctl is-active --quiet "postgresql-$PG_MAJOR"; then
+    systemctl start "postgresql-$PG_MAJOR"
+  elif [[ "$(pg_conf_sum)" != "$PG_BEFORE" ]]; then
+    systemctl restart "postgresql-$PG_MAJOR"
+  fi
   for i in $(seq 1 30); do sudo -u postgres psql -qAtc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
   psql_su() { sudo -u postgres psql -v ON_ERROR_STOP=1 -qAt "$@"; }
   for role in sallyport_owner sallyport_web sallyport_agent sallyport_collector; do
@@ -383,6 +409,29 @@ ctl migrate | sed 's/^/    /'
 ctl bootstrap --server-ip "$SERVER_IP" --listen-ip "$LISTEN_IP" --admin-port "$ADMIN_PORT" \
               --admin-cidrs "$ADMIN_CIDRS" ${ACME_EMAIL:+--acme-email "$ACME_EMAIL"} | sed 's/^/    /'
 
+step "Updates"
+install -d -m 0755 -o root -g root "$ETC/update"
+if [[ ! -s "$ETC/update.conf" ]]; then
+  REPO=$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null | sed -E 's#^git@([^:]+):#https://\1/#' || true)
+  [[ "$REPO" =~ ^https:// ]] || REPO=""
+  install -m 0644 -o root -g root /dev/null "$ETC/update.conf"
+  printf '%s\n' "# Git repository Sallyport checks for signed release tags (https://)." \
+    "SALLYPORT_UPDATE_REPO=$REPO" > "$ETC/update.conf"
+fi
+# A release may rotate the trusted keys; it was already verified with the old ones before this runs.
+if grep -qv '^[[:space:]]*\(#\|$\)' "$SRC_DIR/deploy/release/allowed_signers"; then
+  install -m 0644 -o root -g root "$SRC_DIR/deploy/release/allowed_signers" "$ETC/update/allowed_signers"
+elif [[ ! -e "$ETC/update/allowed_signers" ]]; then
+  install -m 0644 -o root -g root "$SRC_DIR/deploy/release/allowed_signers" "$ETC/update/allowed_signers"
+fi
+KEYS=$(grep -cv '^[[:space:]]*\(#\|$\)' "$ETC/update/allowed_signers" || true)
+UPDATE_REPO=$(sed -n 's/^SALLYPORT_UPDATE_REPO=//p' "$ETC/update.conf")
+if [[ -n "$UPDATE_REPO" && "$KEYS" -gt 0 ]]; then
+  ok "updates from $UPDATE_REPO, $KEYS trusted release key(s)"
+else
+  warn "updates are off until $ETC/update.conf names a repository and $ETC/update/allowed_signers has a key"
+fi
+
 step "Services"
 install -m 0644 "$SRC_DIR"/deploy/systemd/sallyport-*.service "$SRC_DIR"/deploy/systemd/sallyport-*.timer /etc/systemd/system/
 install -m 0644 "$SRC_DIR/deploy/logrotate/sallyport" /etc/logrotate.d/sallyport
@@ -403,6 +452,8 @@ ok "sallyport-agent (root), sallyport-web (sallyport), sallyport-collector (sall
 step "Admin account"
 if ctl user list | grep -q .; then
   ok "users already exist ($(ctl user list | wc -l))"
+elif [[ $UPGRADE -eq 1 ]]; then
+  warn "no panel users; create one with: sallyport-ctl user add admin --role admin"
 else
   if [[ $ASSUME_YES -eq 1 || ! -t 0 ]]; then
     ctl user add "$ADMIN_USER" --role admin --generate | sed 's/^/    /'
@@ -437,7 +488,7 @@ step "Done"
 cat <<EOF
     Admin panel : https://$(ctl get admin.listen_ip || echo "$LISTEN_IP"):$(ctl get admin.port || echo "$ADMIN_PORT")   (self-signed certificate)
     Allowed from: $(ctl get admin.allowed_cidrs || echo "$ADMIN_CIDRS")   (change under Settings → Admin access)
-    CLI         : sallyport-ctl doctor | status | apply | user ...
+    CLI         : sallyport-ctl doctor | status | apply | update | user ...
     Logs        : journalctl -u sallyport-agent -u sallyport-web -u sallyport-collector
     Geo data (DB-IP Lite) downloads in the background within a minute.
 EOF

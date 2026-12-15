@@ -107,6 +107,13 @@ DEFAULTS: Dict[str, Any] = {
     # Firewall
     "firewall.manage": True,
     "firewall.zone": "",
+    # Self-updates from signed release tags
+    "update.check": True,            # look for new releases twice a day
+    "update.auto": False,            # install them automatically inside the window
+    "update.window": "03:00-05:00",  # server local time
+    "update.notify": True,           # announce new releases and results on the feeds webhook
+    "update.last_check": None,       # written by the agent: {at, current, latest, available, error, notes}
+    "update.notified": "",           # written by the agent: last release announced
     # Change tracking: the web UI bumps the generation on every change, the agent records each apply.
     "config.generation": 1,
     "config.applied_generation": 0,
@@ -114,7 +121,8 @@ DEFAULTS: Dict[str, Any] = {
 }
 
 # Settings the web UI may never write directly (agent-owned).
-AGENT_OWNED = {"config.applied_generation", "config.applied_mux", "tunnel.tunnel_id", "tunnel.last_sync"}
+AGENT_OWNED = {"config.applied_generation", "config.applied_mux", "tunnel.tunnel_id", "tunnel.last_sync",
+               "update.last_check", "update.notified"}
 
 
 def tunnel_service_url(values: Dict[str, Any]) -> str:

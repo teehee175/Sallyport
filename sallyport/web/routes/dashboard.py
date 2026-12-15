@@ -5,8 +5,11 @@ import datetime as dt
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 
+from ... import __version__
+from ... import settings as settings_mod
+from ... import update as update_mod
 from ...agent import client as agent
 from ...db.models import Ban, Certificate, Host, Job, Stream, utcnow
 from .. import core, queries
@@ -76,12 +79,86 @@ def job_page(request: Request, job_id: int):
     return core.render(request, "job.html", job=job, back=back)
 
 
+@router.get("/healthz")
+def healthz(request: Request):
+    request.state.db.execute(text("SELECT 1"))
+    return JSONResponse({"ok": True, "version": __version__})
+
+
 @router.get("/system")
 async def system_page(request: Request):
     ctx = core.require(request, "operator")
     try:
         st = await run_in_threadpool(agent.call, "status", None, ctx.user.username, 60)
+        upd = await run_in_threadpool(agent.call, "update.status", None, ctx.user.username, 30)
         err = None
     except agent.AgentError as exc:
-        st, err = None, str(exc)
-    return core.render(request, "system.html", status=st, error=err)
+        st, upd, err = None, None, str(exc)
+    return core.render(request, "system.html", status=st, error=err, upd=upd,
+                       settings=core.cached_settings(force=True))
+
+
+@router.get("/api/update/status")
+async def api_update_status(request: Request):
+    ctx = core.require(request, "operator")
+    try:
+        res = await run_in_threadpool(agent.call, "update.status", None, ctx.user.username, 30)
+    except agent.AgentError as exc:
+        return JSONResponse({"ok": False, "error": str(exc), "running": True})
+    run = res.get("run") or {}
+    return JSONResponse({"ok": True, "running": res.get("running"), "state": run.get("state"),
+                         "log": run.get("log") or []})
+
+
+@router.post("/system/update/check")
+async def update_check(request: Request):
+    ctx = core.require(request, "operator")
+    await core.form(request)
+    try:
+        res = await run_in_threadpool(agent.call, "update.check", None, ctx.user.username, 300)
+    except agent.AgentError as exc:
+        core.flash(request, f"Check failed: {exc}", "error")
+        return core.redirect("/system#updates")
+    core.invalidate_settings()
+    if res.get("error"):
+        core.flash(request, f"Check failed: {res['error']}", "error")
+    elif res.get("available"):
+        core.flash(request, f"{res['latest']} is available.", "success")
+    else:
+        core.flash(request, f"Sallyport {res['current']} is the latest release.", "success")
+    return core.redirect("/system#updates")
+
+
+@router.post("/system/update/apply")
+async def update_apply(request: Request):
+    ctx = core.require(request, "admin")
+    f = await core.form(request)
+    tag = f.str("tag")
+    try:
+        await run_in_threadpool(agent.call, "update.apply", {"tag": tag}, ctx.user.username, 60)
+    except agent.AgentError as exc:
+        core.flash(request, f"Update not started: {exc}", "error")
+        return core.redirect("/system#updates")
+    core.audit(request, "update.apply", tag)
+    core.flash(request, f"Updating to {tag}. The panel restarts partway through; this page follows along.", "info")
+    return core.redirect("/system#updates")
+
+
+@router.post("/system/update/settings")
+async def update_settings(request: Request):
+    core.require(request, "admin")
+    f = await core.form(request)
+    s = request.state.db
+    window = f.str("window") or "03:00-05:00"
+    if not update_mod.WINDOW_RE.match(window):
+        core.flash(request, "The window must look like 03:00-05:00 (server time).", "error")
+        return core.redirect("/system#updates")
+    values = {"update.check": f.bool("check"), "update.auto": f.bool("auto"), "update.window": window,
+              "update.notify": f.bool("notify")}
+    for key, val in values.items():
+        settings_mod.put(s, key, val)
+    core.audit(request, "update.settings", "", values)
+    s.commit()
+    core.invalidate_settings()
+    core.flash(request, "Update settings saved.", "success")
+    return core.redirect("/system#updates")

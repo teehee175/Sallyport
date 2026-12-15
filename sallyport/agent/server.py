@@ -5,6 +5,7 @@ Callers are identified by SO_PEERCRED uid; no command runs programs or writes ca
 from __future__ import annotations
 
 import grp
+import datetime as dt
 import json
 import logging
 import os
@@ -19,8 +20,9 @@ from typing import Any, Callable, Dict, Optional, Set
 
 from sqlalchemy import select
 
-from .. import __version__, db, geo, paths
+from .. import __version__, db, geo, notify, paths
 from .. import settings as settings_mod
+from .. import update as update_mod
 from ..db.models import Ban
 from . import apply as apply_mod
 from . import certs, cfbans, legacy, system, tunnel
@@ -204,6 +206,49 @@ def _legacy_toggle(args: dict, user: str) -> str:
         return legacy.toggle(str(args.get("name") or ""), str(args.get("context") or ""), bool(args.get("enable")))
 
 
+@command("update.status", {"web"})
+def _update_status(args: dict, user: str) -> dict:
+    return update_mod.summary()
+
+
+@command("update.check", {"web"})
+def _update_check(args: dict, user: str) -> dict:
+    return _check_for_update()
+
+
+@command("update.apply", {"web"})
+def _update_apply(args: dict, user: str) -> dict:
+    return update_mod.launch(str(args.get("tag") or ""), user)
+
+
+def _check_for_update() -> dict:
+    res = update_mod.check()
+    with db.scope() as s:
+        settings_mod.put(s, "update.last_check", res)
+        st = settings_mod.get_all(s)
+        announce = res["available"] and st.get("update.notified") != res["latest"]
+        if announce:
+            settings_mod.put(s, "update.notified", res["latest"])
+    if announce and st.get("update.notify", True) and st.get("feeds.notify_url"):
+        notify.send(st["feeds.notify_url"], f"Sallyport {res['latest']} is available",
+                    [f"Installed: {__version__}.", (res.get("notes") or "").split("\n\n")[0][:500]])
+    return res
+
+
+def _auto_update() -> None:
+    with db.scope() as s:
+        st = settings_mod.get_all(s)
+    last = st.get("update.last_check") or {}
+    tag = last.get("latest")
+    if not (st.get("update.auto") and last.get("available") and tag):
+        return
+    if update_mod.newest([tag]) != tag or update_mod.read_status().get("failed_version") == tag:
+        return
+    if update_mod.in_window(str(st.get("update.window") or ""), dt.datetime.now()) and not update_mod.running():
+        log.info("starting automatic update to %s", tag)
+        update_mod.launch(tag, "auto-update")
+
+
 class Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         raw = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
@@ -227,7 +272,8 @@ class Handler(socketserver.StreamRequestHandler):
             user = str(req.get("user") or caller.role)[:64]
             log.info("%s: %s by %s", caller.role, cmd, user)
             resp = {"ok": True, "result": fn(args, user)}
-        except (PermissionError, ValueError, certs.CertError, apply_mod.ApplyError, tunnel.TunnelError) as exc:
+        except (PermissionError, ValueError, certs.CertError, apply_mod.ApplyError, tunnel.TunnelError,
+                update_mod.UpdateError) as exc:
             resp = {"ok": False, "error": str(exc)}
         except Exception as exc:
             log.exception("command failed")
@@ -273,6 +319,13 @@ def scheduler(stop: threading.Event) -> None:
             if due("geo", 24 * 3600) and geo.needs_update():
                 assert jobs is not None
                 jobs.submit("geo.update", _geo_job, "scheduler")
+            if due("update-check", 12 * 3600):
+                with db.scope() as s:
+                    enabled = settings_mod.get(s, "update.check")
+                if enabled:
+                    _check_for_update()
+            if due("update-auto", 300):
+                _auto_update()
         except Exception:
             log.exception("scheduler tick failed")
         stop.wait(30)

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_forms.html" as F with context %}
 {% set title = "System status" %}
 {% block content %}
 <div class="page-head"><h1>System status</h1></div>
@@ -19,6 +20,65 @@
       <span class="badge {{ 'err' if s.active == 'active' else 'ok' }}">{{ s.active }}</span> <small class="muted">{{ s.enabled }}</small></div>
     {% else %}<p class="muted mb-0">None installed.</p>{% endfor %}</div></div>
 </div>
+<div class="card mt-2" id="updates">
+  {% set lc = settings.get('update.last_check') or {} %}
+  {% set run = upd.run or {} %}
+  <div class="card-h"><h2>Updates</h2>
+    {% if not upd.not_ready and not upd.running %}{{ F.post_button('/system/update/check', 'Check now') }}{% endif %}</div>
+  <div class="card-b">
+    {% if upd.not_ready %}<div class="alert warning">Updates are off: {{ upd.not_ready }}. The README section
+      <em>Updates and releases</em> explains the setup.</div>{% endif %}
+    <dl class="kv">
+      <dt>Installed</dt><dd>{{ upd.current }}</dd>
+      <dt>Latest release</dt><dd>{% if lc.available %}<span class="badge info">{{ lc.latest }}</span>
+        <small class="muted">signed by {{ lc.signer }}</small>{% elif lc.at and not lc.error %}up to date{% else %}not checked yet{% endif %}</dd>
+      <dt>Last checked</dt><dd>{{ lc.at|ago }}</dd>
+      <dt>Source</dt><dd>{% if upd.repo %}<code>{{ upd.repo }}</code>{% else %}not set{% endif %}</dd>
+      <dt>Trusted release keys</dt><dd>{{ upd.trusted_keys }}</dd>
+    </dl>
+    {% if lc.error %}<div class="alert error mt-2">Last check failed: {{ lc.error }}</div>{% endif %}
+    {% if upd.running %}
+    <p class="mt-2"><span class="badge info">updating to {{ run.to }}</span> The panel restarts partway through.
+      This page reloads when the update finishes.</p>
+    <pre class="out" data-update-log data-running>{{ (run.log or [])|join('\n') }}</pre>
+    {% elif lc.available %}
+    <h3 class="mt-2">What's new in {{ lc.latest }}</h3>
+    <pre class="out">{{ lc.notes or 'No release notes.' }}</pre>
+    {% if run.failed_version == lc.latest %}<p class="muted">{{ lc.latest }} failed here before and was rolled back;
+      automatic updates skip it.</p>{% endif %}
+    {% if ctx.can('admin') %}<div class="form-actions">{{ F.post_button('/system/update/apply', 'Install ' ~ lc.latest, 'btn primary',
+      'Install ' ~ lc.latest ~ ' now? Sallyport backs up first and rolls back if the new version fails its checks. The panel restarts during the update.',
+      {'tag': lc.latest}) }}</div>{% endif %}
+    {% endif %}
+    {% if run.state and not upd.running %}
+    <details class="mt-2"><summary>Last update: {{ run.from }} to {{ run.to }}
+      <span class="badge {{ 'ok' if run.state == 'success' else 'err' }}">{{ run.state|replace('_', ' ') }}</span>
+      {{ run.finished|ago }} by {{ run.user }}</summary>
+      {% if run.error %}<p class="muted">{{ run.error }}</p>{% endif %}
+      <pre class="out mt-1">{{ (run.log or [])|join('\n') }}</pre></details>
+    {% endif %}
+  </div>
+</div>
+{% if ctx.can('admin') %}
+<form method="post" action="/system/update/settings" class="card mt-2">
+  {{ F.csrf_field() }}
+  <div class="card-h"><h2>Update settings</h2></div>
+  <div class="card-b">
+    <div class="form-grid">
+      <div class="field"><span class="lbl">Checks</span>
+        {{ F.check('check', 'Look for new releases twice a day', settings.get('update.check')) }}</div>
+      <div class="field"><span class="lbl">Notifications</span>
+        {{ F.check('notify', 'Post new releases and update results to the webhook', settings.get('update.notify'),
+                   'Uses the webhook from Security → Exploit feeds.') }}</div>
+      <div class="field"><span class="lbl">Automatic updates</span>
+        {{ F.check('auto', 'Install new releases automatically', settings.get('update.auto'),
+                   'Only inside the window. A release that fails and rolls back is not tried again.') }}</div>
+      {{ F.text('window', 'Window (server time)', settings.get('update.window'), placeholder='03:00-05:00') }}
+    </div>
+    <div class="form-actions"><button class="btn primary" type="submit">Save</button></div>
+  </div>
+</form>
+{% endif %}
 <div class="card mt-2"><div class="card-h"><h2>Ports nginx is listening on</h2></div><div class="table-wrap"><table class="table-compact">
   <thead><tr><th>Protocol</th><th>Address</th><th class="num">Port</th></tr></thead><tbody>
   {% for l in status.listeners|sort(attribute='port') %}<tr><td>{{ l.proto }}</td><td>{{ l.addr }}</td><td class="num">{{ l.port }}</td></tr>{% endfor %}

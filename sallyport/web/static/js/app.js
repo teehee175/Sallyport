@@ -99,6 +99,20 @@
     tick();
   });
 
+  // Update progress: <pre data-update-log data-running> follows the runner, then reloads the page.
+  document.addEventListener("DOMContentLoaded", function () {
+    var pre = document.querySelector("[data-update-log][data-running]");
+    if (!pre) return;
+    function tick() {
+      fetch("/api/update/status", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j.log && j.log.length) { pre.textContent = j.log.join("\n"); pre.scrollTop = pre.scrollHeight; }
+        if (j.running) setTimeout(tick, 2000);
+        else window.location.reload();
+      }).catch(function () { setTimeout(tick, 4000); });
+    }
+    setTimeout(tick, 2000);
+  });
+
   // Config preview: <div data-preview>
   function colourDiff(text) {
     return text.split("\n").map(function (l) {

@@ -229,6 +229,72 @@ def cmd_restore_original(a) -> int:
     return 0 if res.get("ok") else 1
 
 
+def cmd_update(a) -> int:
+    from . import update
+
+    if a.status:
+        print(json.dumps(update.read_status(), indent=2, default=str))
+        return 0
+    tag = a.tag
+    if not tag or a.check:
+        res = update.check()
+        from . import db
+        from . import settings as st
+
+        with db.scope() as s:
+            st.put(s, "update.last_check", res)
+        if res["error"]:
+            print(f"check failed: {res['error']}")
+            return 1
+        if not res["available"]:
+            print(f"Sallyport {res['current']} is the latest release.")
+            return 0
+        print(f"{res['latest']} is available (installed {res['current']}), signed by {res['signer']}.")
+        if res["notes"]:
+            print("\n" + res["notes"] + "\n")
+        if a.check:
+            return 0
+        tag = res["latest"]
+    if not a.yes and input(f"Install {tag} now? [y/N] ").strip().lower() not in ("y", "yes"):
+        return 1
+    started = update.now_iso()
+    try:
+        update.launch(tag, "cli:" + getpass.getuser())
+    except update.UpdateError as exc:
+        print(f"update not started: {exc}")
+        return 1
+    print(f"Updating to {tag} in the {paths.UPDATE_UNIT} unit; Ctrl-C stops watching, not the update.")
+    return _follow_update(started)
+
+
+def _follow_update(started: str) -> int:
+    import time
+
+    from . import update
+
+    shown = 0
+    while True:
+        st = update.read_status()
+        if (st.get("started") or "") >= started:
+            log = st.get("log") or []
+            for line in log[min(shown, len(log)):]:
+                print(line)
+            shown = len(log)
+            if st.get("state") != "running" and not update.running():
+                print(f"result: {st.get('state', 'unknown').replace('_', ' ')}")
+                return 0 if st.get("state") == "success" else 1
+        elif not update.running() and time.time() > _ts(started) + 30:
+            print(f"the update did not start; see journalctl -u {paths.UPDATE_UNIT}")
+            return 1
+        time.sleep(1)
+
+
+def _ts(iso: str) -> float:
+    import datetime as dt
+
+    return dt.datetime.fromisoformat(iso).timestamp()
+
+
 def set_env_key(path: Path, key: str, value: str) -> None:
     """Insert or replace KEY=value in a systemd EnvironmentFile, keeping other lines."""
     lines = path.read_text().splitlines() if path.exists() else []
@@ -383,6 +449,12 @@ def main(argv=None) -> int:
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
     sub.add_parser("tunnel-token", help="print the tunnel token for a connector on another machine "
                                         "(automatic mode)").set_defaults(fn=cmd_tunnel_token)
+    up = sub.add_parser("update", help="check for and install signed releases")
+    up.add_argument("--check", action="store_true", help="only look for a new release")
+    up.add_argument("--tag", help="install this release tag instead of the newest one")
+    up.add_argument("--yes", action="store_true", help="install without asking")
+    up.add_argument("--status", action="store_true", help="show the last update's result and log")
+    up.set_defaults(fn=cmd_update)
     pd = sub.add_parser("provision-db", help="create roles/database on a remote PostgreSQL server")
     pd.add_argument("--admin-url", required=True, help="postgresql://superuser:pw@host:5432/postgres")
     pd.add_argument("--dbname", default="sallyport")
