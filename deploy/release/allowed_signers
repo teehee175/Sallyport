@@ -1,2 +1,3 @@
 # Release keys the updater trusts, one per line: <principal> namespaces="git" <key-type> <public-key>
 # Installs copy this file to /etc/sallyport/update/allowed_signers; see "Updates and releases" in the README.
+release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBA1KnaVpt/33sB2nA0h/SfxLhRRApebk+AbVrNBQUTv sallyport release
