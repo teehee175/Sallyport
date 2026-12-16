@@ -22,6 +22,7 @@
 </div>
 <div class="card mt-2" id="updates">
   {% set lc = settings.get('update.last_check') or {} %}
+  {% set lc_new = lc.available and is_newer(lc.latest) %}
   {% set run = upd.run or {} %}
   <div class="card-h"><h2>Updates</h2>
     {% if not upd.not_ready and not upd.running %}{{ F.post_button('/system/update/check', 'Check now') }}{% endif %}</div>
@@ -30,7 +31,7 @@
       <em>Updates and releases</em> explains the setup.</div>{% endif %}
     <dl class="kv">
       <dt>Installed</dt><dd>{{ upd.current }}</dd>
-      <dt>Latest release</dt><dd>{% if lc.available %}<span class="badge info">{{ lc.latest }}</span>
+      <dt>Latest release</dt><dd>{% if lc_new %}<span class="badge info">{{ lc.latest }}</span>
         <small class="muted">signed by {{ lc.signer }}</small>{% elif lc.at and not lc.error %}up to date{% else %}not checked yet{% endif %}</dd>
       <dt>Last checked</dt><dd>{{ lc.at|ago }}</dd>
       <dt>Source</dt><dd>{% if upd.repo %}<code>{{ upd.repo }}</code>{% else %}not set{% endif %}</dd>
@@ -41,7 +42,7 @@
     <p class="mt-2"><span class="badge info">updating to {{ run.to }}</span> The panel restarts partway through.
       This page reloads when the update finishes.</p>
     <pre class="out" data-update-log data-running>{{ (run.log or [])|join('\n') }}</pre>
-    {% elif lc.available %}
+    {% elif lc_new %}
     <h3 class="mt-2">What's new in {{ lc.latest }}</h3>
     <pre class="out">{{ lc.notes or 'No release notes.' }}</pre>
     {% if run.failed_version == lc.latest %}<p class="muted">{{ lc.latest }} failed here before and was rolled back;

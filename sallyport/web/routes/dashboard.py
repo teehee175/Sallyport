@@ -95,7 +95,8 @@ async def system_page(request: Request):
     except agent.AgentError as exc:
         st, upd, err = None, None, str(exc)
     return core.render(request, "system.html", status=st, error=err, upd=upd,
-                       settings=core.cached_settings(force=True))
+                       settings=core.cached_settings(force=True),
+                       is_newer=lambda tag: bool(tag) and update_mod.newest([tag]) == tag)
 
 
 @router.get("/api/update/status")
