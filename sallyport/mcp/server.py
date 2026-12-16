@@ -1,4 +1,4 @@
-"""Entry point: `python -m sallyport.mcp` (run as root, e.g. over SSH from Claude Desktop)."""
+"""Entry point: `python -m sallyport.mcp` (run as root, e.g. over SSH from an MCP client)."""
 from __future__ import annotations
 
 import logging

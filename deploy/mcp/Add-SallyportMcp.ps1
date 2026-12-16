@@ -1,5 +1,5 @@
-# Registers the Sallyport MCP server in Claude Desktop (runs it over SSH on the Sallyport host).
-# Example: .\Add-SallyportMcp.ps1 -SshHost 192.0.2.10 -KeyComment my-key
+# Registers the Sallyport MCP server (run over SSH on the Sallyport host) in Claude Desktop, or prints the entry for other MCP clients.
+# Example: .\Add-SallyportMcp.ps1 -SshHost 192.0.2.10 -KeyComment my-key [-PrintConfig]
 param(
     [Parameter(Mandatory)][string]$SshHost,
     [string]$SshUser      = 'root',
@@ -7,7 +7,8 @@ param(
     [string]$KeyComment   = '',          # .pub comment of the key to use
     [string[]]$KeySearch  = @("$env:USERPROFILE\.ssh"),
     [string]$ServerName   = 'sallyport',
-    [string]$RemoteCmd    = '/usr/local/lib/sallyport/venv/bin/sallyport-mcp'
+    [string]$RemoteCmd    = '/usr/local/lib/sallyport/venv/bin/sallyport-mcp',
+    [switch]$PrintConfig                  # print entries for other MCP clients instead of editing Claude Desktop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,20 @@ try {
     if ($LASTEXITCODE -ne 0 -or "$probe" -notmatch 'ok') { throw "SSH test failed: $probe" }
     Write-Host "SSH to $SshUser@$SshHost works and $RemoteCmd exists"
 
+    $entry = @{ command = 'ssh'; args = @($sshArgs + $RemoteCmd) }
+    if ($PrintConfig) {
+        $argList = @($entry.args | ForEach-Object { '"' + ($_ -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ', '
+        Write-Host "`n# Claude Desktop, Cursor, Windsurf, Gemini CLI: add under mcpServers"
+        Write-Output (@{ mcpServers = @{ $ServerName = $entry } } | ConvertTo-Json -Depth 5)
+        Write-Host "`n# VS Code (Copilot): add under servers in mcp.json"
+        Write-Output (@{ servers = @{ $ServerName = @{ type = 'stdio'; command = 'ssh'; args = $entry.args } } } | ConvertTo-Json -Depth 5)
+        Write-Host "`n# Codex: ~/.codex/config.toml"
+        Write-Output "[mcp_servers.$ServerName]`ncommand = `"ssh`"`nargs = [$argList]"
+        Write-Host "`n# Claude Code"
+        Write-Output ("claude mcp add $ServerName --scope user -- ssh " + (($entry.args | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '))
+        return
+    }
+
     $cfgPath = Get-ClaudeConfigPath
     $dir = Split-Path $cfgPath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
@@ -62,7 +77,6 @@ try {
         $raw = Get-Content $cfgPath -Raw
     }
     if (-not $raw -or -not $raw.Trim()) { $raw = '{}' }
-    $entry = @{ command = 'ssh'; args = @($sshArgs + $RemoteCmd) }
     # Hashtable parsing keeps keys that ConvertFrom-Json in PS 5.1 rejects (e.g. empty names)
     if ($PSVersionTable.PSVersion.Major -ge 6) {
         $cfg = $raw | ConvertFrom-Json -AsHashtable

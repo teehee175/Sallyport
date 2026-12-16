@@ -382,11 +382,16 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
 sudo .venv/bin/pytest          # renderer tests run the real `nginx -t` when available
 ```
 
-## MCP server (Claude)
+## MCP server (AI agents)
 
-`sallyport-mcp` lets Claude review traffic, hunt for attacks and act through Sallyport's own database and agent
-(never by editing nginx files). It speaks MCP over stdio, has no extra dependencies, and runs as root on this host:
-Claude Desktop starts it over SSH.
+AI is shrinking the gap between a vulnerability going public and attacks in the wild from weeks to hours, often
+faster than vendors can ship a patch. Sallyport answers at the same speed: the exploit feed watcher turns new nuclei
+templates and CISA KEV entries into shield patterns within minutes, and `sallyport-mcp` lets an AI agent review
+traffic, hunt for attacks and respond through Sallyport's own database and agent (never by editing nginx files).
+
+It is a standard MCP server over stdio with no extra dependencies, so any MCP client can use it: Claude Desktop,
+Claude Code, Cursor, VS Code (GitHub Copilot), OpenAI Codex, Gemini CLI, Windsurf and others. It runs as root on
+this host and the client starts it over SSH.
 
 * **Traffic and threats**: overview, request search, top values, time series, IP profile, exploit activity, attack
   sources by IP / subnet / ASN / country, shield gaps (attacks that got through, with possible exposure),
@@ -402,5 +407,36 @@ Claude Desktop starts it over SSH.
 * **Edge and reputation** (optional keys): FortiGate address-group blocks, Cloudflare IP access rules, AbuseIPDB
   check and report.
 
-Every change is in the audit log as user `mcp`. Optional settings and API keys go in `/etc/sallyport/mcp.env`
-(see `deploy/mcp/mcp.env.example`). On Windows, `deploy/mcp/Add-SallyportMcp.ps1 -SshHost <sallyport-ip>` adds the Claude Desktop entry.
+### Connecting a client
+
+Every client runs the same command:
+
+```bash
+ssh -i ~/.ssh/<key> -o BatchMode=yes root@<sallyport-ip> /usr/local/lib/sallyport/venv/bin/sallyport-mcp
+```
+
+| Client | Where the entry goes |
+|---|---|
+| Claude Desktop, Cursor, Windsurf, Gemini CLI | `mcpServers` in the client's MCP config (JSON below) |
+| VS Code (GitHub Copilot) | `servers` in `mcp.json`, with `"type": "stdio"` |
+| Claude Code | `claude mcp add sallyport --scope user -- ssh …` |
+| OpenAI Codex | `[mcp_servers.sallyport]` in `~/.codex/config.toml` |
+
+```json
+{
+  "mcpServers": {
+    "sallyport": {
+      "command": "ssh",
+      "args": ["-i", "~/.ssh/<key>", "-o", "BatchMode=yes", "root@<sallyport-ip>",
+               "/usr/local/lib/sallyport/venv/bin/sallyport-mcp"]
+    }
+  }
+}
+```
+
+On Windows, `deploy/mcp/Add-SallyportMcp.ps1 -SshHost <sallyport-ip>` tests the SSH connection and adds the entry
+to Claude Desktop; add `-PrintConfig` to print ready-made entries for the other clients instead.
+
+Every change is in the audit log as user `mcp`. Give the agent only what it needs: `SALLYPORT_MCP_ALLOW_SHELL=0`
+removes the root shell, and each integration stays off until its key is set in `/etc/sallyport/mcp.env` (see
+`deploy/mcp/mcp.env.example`).
