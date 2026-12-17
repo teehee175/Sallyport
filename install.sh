@@ -284,23 +284,37 @@ ok "Sallyport $VERSION installed in $NEW_ENV; CLI: sallyport-ctl"
 
 step "SELinux"
 if [[ "$SELINUX_MODE" != "Disabled" ]]; then
+  # Only add missing rules; each semanage call rebuilds the policy
+  FCTX_LOCAL=$(semanage fcontext -l -C 2>/dev/null || true)
+  PORTS_LOCAL=$(semanage port -l -C 2>/dev/null || true)
+  RELABEL_ALL=$(( UPGRADE == 0 ))
   fctx() {  # fctx TYPE REGEX
+    awk -v r="$2" -v t=":$1:" '$1 == r && index($NF, t) { f = 1 } END { exit !f }' <<<"$FCTX_LOCAL" && return 0
     semanage fcontext -a -t "$1" "$2" 2>/dev/null || semanage fcontext -m -t "$1" "$2"
+    RELABEL_ALL=1
   }
   fctx cert_t "$ETC/ssl(/.*)?"
   fctx cert_t "$ETC/letsencrypt(/.*)?"
   fctx httpd_sys_content_t "$STATE/acme-webroot(/.*)?"
   fctx httpd_log_t "$NGX_LOG(/.*)?"
-  restorecon -RF "$ETC" "$STATE" "$NGX_LOG" "$PREFIX" >/dev/null
+  if [[ $RELABEL_ALL -eq 1 ]]; then
+    restorecon -RF "$ETC" "$STATE" "$NGX_LOG" "$PREFIX" >/dev/null
+  else
+    # Relabel only the new environment on upgrades
+    restorecon -RF "$ETC" "$STATE" "$NGX_LOG" "$NEW_ENV" >/dev/null
+    restorecon -F "$PREFIX" "$PREFIX"/* "$ENVS"/* >/dev/null
+  fi
   label_port() {  # label_port PROTO PORT|RANGE
+    awk -v p="$1" -v n="$2" '$1 == "http_port_t" && $2 == p { for (i = 3; i <= NF; i++) { gsub(",", "", $i); if ($i == n) f = 1 } } END { exit !f }' <<<"$PORTS_LOCAL" && return 0
     if ! semanage port -a -t http_port_t -p "$1" "$2" 2>/dev/null; then
       semanage port -m -t http_port_t -p "$1" "$2" 2>/dev/null || true
     fi
   }
   for proto in tcp udp; do label_port "$proto" "$INTERNAL_PORTS"; done
   label_port tcp "$ADMIN_PORT"
-  setsebool -P httpd_can_network_connect on
-  setsebool -P httpd_setrlimit on
+  for sebool in httpd_can_network_connect httpd_setrlimit; do
+    [[ "$(getsebool "$sebool" 2>/dev/null)" == *"--> on" ]] || setsebool -P "$sebool" on
+  done
   ok "file contexts, http_port_t for $ADMIN_PORT and $INTERNAL_PORTS, httpd_can_network_connect, httpd_setrlimit"
 else
   warn "SELinux disabled; skipping"
